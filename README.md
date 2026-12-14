@@ -1,1 +1,124 @@
-# long-tail
+# Solana Tokenisation Desk
+
+A Trust the Signal research desk for **tokenised treasuries, tokenised equities and stablecoins on Solana**.
+It reads **CoinGecko** for price, 24h / 7d change and global market cap, **GeckoTerminal** (CoinGecko's on-chain API) for the Solana pool price,
+and **Solana mainnet** for each mint's on-chain supply. It then shows what those numbers say together: the value of the Solana supply at the CoinGecko price,
+the gap between the Solana pool price and the CoinGecko price, and the gap against a one-dollar reference for dollar tokens.
+
+- **Live:** https://tts-solana-tokenisation-desk.silviamogas.workers.dev
+- **Hackathon:** Solana x CoinGecko *Long Tail* hackathon, track **Analytics, Data & Media**
+- **Author:** Silvia Mogas / Trust The Signal
+- **License:** MIT
+
+Nothing is hardcoded. Every figure comes from a live public source at read time. When a source is silent, the page says **"Not returned"**. It never fills in a number.
+
+## Pages
+
+| Route | What it shows |
+| --- | --- |
+| `/` | The desk: three sections (Treasuries, Tokenised equities, Stablecoins), 13 assets, with Solana supply, the CoinGecko price and global cap, 24h change and the pool or peg gap. Headline facts: Solana supply at the CoinGecko price (derived), the CoinGecko *Tokenized Treasuries* category cap, and the widest Solana pool gap. |
+| `/asset/{slug}` | One asset: mint, token program (SPL Token / Token-2022), all figures, a seven-day CoinGecko price chart (SVG), and links to CoinGecko, Solscan and GeckoTerminal. |
+| `/note` | The weekly note, written in the browser from the current read. It covers the CoinGecko category caps, the derived Solana total, the largest 24h move, the widest pool gap, the furthest from peg, and treasury supply. Every sentence comes from figures that came back. |
+| `/method` | The methodology: endpoints, what is derived, caveats, and the list of mints. |
+| `/api/desk` | Server fallback. The Worker makes the same read and returns JSON. |
+| `/api/chart/{coinId}` | Server fallback for the seven-day chart (desk coins only). |
+
+## Assets (13)
+
+| Symbol | CoinGecko id | Solana mint |
+| --- | --- | --- |
+| BUIDL | blackrock-usd-institutional-digital-liquidity-fund | GyWgeqpy5GueU2YbkE8xqUeVEokCMMCEeUrfbtMw6phr |
+| USDY | ondo-us-dollar-yield | A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6 |
+| OUSG | ousg | i7u4r16TcsJTgq1kAG8opmVZyVnAKBwLKu6ZPMwzxNc |
+| SPYx | sp500-xstock | XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W |
+| QQQx | nasdaq-xstock | Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ |
+| NVDAx | nvidia-xstock | Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh |
+| TSLAx | tesla-xstock | XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB |
+| AAPLx | apple-xstock | XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp |
+| MSFTx | microsoft-xstock | XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX |
+| GOOGLx | alphabet-xstock | XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN |
+| USDC | usd-coin | EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v |
+| USDT | tether | Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB |
+| PYUSD | paypal-usd | 2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo |
+
+Each mint is the Solana address CoinGecko returned in `platforms.solana` for that coin on 12 December 2026. USDY and OUSG match the addresses Ondo publishes, and BUIDL matches the address BlackRock publishes.
+
+## How CoinGecko is used
+
+- `GET /coins/markets?vs_currency=usd&ids=…&price_change_percentage=24h,7d&precision=full`: one call for all 13 coins, returning the USD price, 24h and 7d change and global market cap.
+- `GET /coins/categories`: category context (`tokenized-treasuries`, `tokenized-stock`, `xstocks-ecosystem`, `stablecoins`).
+- `GET /coins/{id}/market_chart?vs_currency=usd&days=7`: the seven-day chart on each asset page.
+- **GeckoTerminal** `GET /api/v2/networks/solana/tokens/multi/{mints}`: the Solana pool price (`price_usd`) and reserve (`total_reserve_in_usd`).
+  GeckoTerminal can answer with a token but no pool price. The desk then shows **"No Solana pool"**, which is not a price of zero.
+
+## How Solana is used
+
+- `getMultipleAccounts` (jsonParsed) on the mints, four per call. This gives the supply, the decimals and the owning token program (SPL Token or Token-2022).
+- The server read (on an RPC that allows it) also calls `getTokenLargestAccounts`. For the three treasury mints it runs a `getProgramAccounts` census with a mint `memcmp` filter and an 8-byte `dataSlice` of the balance.
+  That gives the count of non-zero token accounts and the largest balances.
+- Supply maths uses BigInt on the raw integer supply, so precision is not lost before it is scaled by the decimals.
+
+## Derived figures
+
+- **Solana supply at the CoinGecko price** = on-chain supply × CoinGecko price. It is labelled as derived. It is not CoinGecko's market cap, which is global and covers several chains.
+- **Pool gap** = (GeckoTerminal Solana price − CoinGecko price) / CoinGecko price, in basis points.
+- **Peg gap** (BUIDL, USDC, USDT, PYUSD) = CoinGecko price against US$1, in basis points. USDY and OUSG are not pegged, so they are not scored on this.
+
+## Architecture
+
+```
+public/
+  static/core.js   shared read logic: asset list, CoinGecko / GeckoTerminal / Solana RPC clients, maths, formatting
+  static/app.js    browser renderer for the desk, note and asset pages, with a tab cache (sessionStorage, ~8 min)
+  static/desk.css  styles
+  icon.svg
+src/worker.js      Cloudflare Worker: page shells, the /method page, /api/desk and /api/chart fallbacks
+test/              unit, live-read and worker smoke tests
+wrangler.toml
+```
+
+The read runs in the **visitor's browser**. Public CoinGecko, GeckoTerminal and `solana-rpc.publicnode.com` allow cross-origin reads. Cloudflare's shared Worker IPs are often rate-limited or refused by those hosts, so a browser read is more reliable.
+If the browser read returns no prices and no supplies, the page calls `/api/desk`, and the Worker makes the same read from the server.
+Requests to each host are spaced out (CoinGecko ~1.1 s, GeckoTerminal 0.7 s, RPC 0.35 s), and a 429 gets one retry.
+
+## Run locally
+
+```bash
+npm install
+npx wrangler dev          # http://localhost:8787
+```
+
+Tests:
+
+```bash
+npm test                  # offline: the asset list and maths
+npm run test:live         # live: runs the browser read from Node and checks all 13 assets return a price and a supply
+npm run test:worker       # with wrangler dev running: checks the routes and the /api/desk fallback
+```
+
+## Deploy
+
+```bash
+npx wrangler login
+npx wrangler deploy
+```
+
+The Worker name in `wrangler.toml` is `solana-tokenisation-desk`. It is deliberately different from the live deployment. Rename it if you want the deploy to replace that worker.
+
+### Optional configuration (no keys required)
+
+| Variable | Used for |
+| --- | --- |
+| `COINGECKO_API_KEY` | A CoinGecko **Demo** key. It is sent only on the server fallback, as `x-cg-demo-api-key`, never to the browser and never to GeckoTerminal. If the key is rejected, the call is retried without it. |
+| `SOLANA_RPC_URL` | An https RPC for the server fallback only. The default is `https://api.mainnet-beta.solana.com`. |
+
+Set them with `npx wrangler secret put NAME`, or put them in `.dev.vars` for local dev (see `.dev.vars.example`). Never commit them.
+
+## Known limitations
+
+- **Top-holder concentration is not shown on the browser read.** The public RPC a browser can use (publicnode) does not serve `getTokenLargestAccounts` or `getProgramAccounts` without a personal token, so that column is left off instead of being filled with gaps.
+- **OUSG shows zero Solana supply.** This is real: the mint that Ondo and CoinGecko publish has nothing in issue. It is labelled "No supply on this mint" and left out of the derived total.
+- **BUIDL has no Solana pool** on GeckoTerminal. The cell says "No Solana pool", and the gap falls back to the peg gap against US$1.
+- `api.mainnet-beta.solana.com` returns 403 to browsers (Origin header) and to shared Cloudflare IPs. The server fallback can come back without supplies unless `SOLANA_RPC_URL` points at a provider that accepts it.
+- The free CoinGecko API is rate-limited. Opening many pages quickly in fresh tabs can hit 429. The page lists which source did not answer, and the tab cache avoids repeat calls.
+- This is a research view. It is not an offer, a solicitation or a trading venue.

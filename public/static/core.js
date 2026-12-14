@@ -1,0 +1,597 @@
+// Solana Tokenisation Desk: shared read logic.
+// Runs in the visitor's browser (public/static/app.js) and in the Worker (src/worker.js) for the
+// server fallback routes. No figure is hardcoded: every number comes from CoinGecko, GeckoTerminal
+// or Solana mainnet at read time. When a source is silent the page says "Not returned".
+
+export const NOT_RETURNED = "Not returned";
+
+export const SPL_TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+export const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+
+export const BROWSER_RPC_URL = "https://solana-rpc.publicnode.com";
+export const SERVER_RPC_URL = "https://api.mainnet-beta.solana.com";
+
+const USER_AGENT = "TrustTheSignalDesk/0.1 (editorial research)";
+
+export const SECTIONS = [
+  {
+    id: "treasury",
+    numeral: "01",
+    title: "Treasuries",
+    standfirst:
+      "Tokenised funds and notes linked to short-dated US government debt. BUIDL is read against a one-dollar share price. USDY and OUSG are not pegged at one dollar. OUSG's Solana mint is listed even when it has no tokens in issue.",
+  },
+  {
+    id: "equity",
+    numeral: "02",
+    title: "Tokenised equities",
+    standfirst:
+      "Backed xStocks on Solana. The pool column is the GeckoTerminal price on Solana. The gap is that price against the CoinGecko price, in basis points.",
+  },
+  {
+    id: "stablecoin",
+    numeral: "03",
+    title: "Stablecoins",
+    standfirst:
+      "Dollar tokens on Solana, read against a one-dollar reference. The peg gap uses the CoinGecko USD price. It is not a statement about reserves.",
+  },
+];
+
+// The 13 assets on the desk. Each mint is the Solana address CoinGecko returned in
+// platforms.solana for that coin on 12 December 2026 (USDY/OUSG match Ondo, BUIDL matches BlackRock).
+// census: "try" = small account set, scan token accounts with getProgramAccounts on the server read;
+//         "skip-large" = account set too large for a page read.
+export const ASSETS = [
+  { slug: "buidl", symbol: "BUIDL", name: "BlackRock USD Institutional Digital Liquidity Fund", issuer: "BlackRock", group: "treasury", coinId: "blackrock-usd-institutional-digital-liquidity-fund", mint: "GyWgeqpy5GueU2YbkE8xqUeVEokCMMCEeUrfbtMw6phr", usdPeg: 1, census: "try",
+    about: "BlackRock publishes this mint for BUIDL on Solana. The share price is managed around one dollar. The token is permissioned. When GeckoTerminal has no Solana pool, the page says so. That is not a price of zero." },
+  { slug: "usdy", symbol: "USDY", name: "Ondo US Dollar Yield", issuer: "Ondo", group: "treasury", coinId: "ondo-us-dollar-yield", mint: "A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6", usdPeg: null, census: "try",
+    about: "Ondo describes USDY as a yield-bearing note. The token price is not a fixed one-dollar peg, so this desk does not score it as a depeg." },
+  { slug: "ousg", symbol: "OUSG", name: "Ondo Short-Term US Government Treasuries", issuer: "Ondo", group: "treasury", coinId: "ousg", mint: "i7u4r16TcsJTgq1kAG8opmVZyVnAKBwLKu6ZPMwzxNc", usdPeg: null, census: "try",
+    about: "OUSG is Ondo's short-term US government bond fund token. This Solana mint is the address Ondo and CoinGecko publish. When its supply is zero, no tokens are in issue on Solana. The CoinGecko price is the asset's price, not a Solana float." },
+  { slug: "spyx", symbol: "SPYx", name: "SP500 xStock", issuer: "Backed", group: "equity", coinId: "sp500-xstock", mint: "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W", usdPeg: null, census: "skip-large",
+    about: "Tokenised S&P 500 exposure from Backed's xStocks. The reference on this desk is the CoinGecko price of the token, not a separate equity-exchange print. A full token-account scan is not run: the account set is too large for a public RPC page read." },
+  { slug: "qqqx", symbol: "QQQx", name: "Nasdaq xStock", issuer: "Backed", group: "equity", coinId: "nasdaq-xstock", mint: "Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ", usdPeg: null, census: "skip-large",
+    about: "Tokenised Nasdaq-100 exposure from Backed's xStocks. The pool gap compares two token prices, both from CoinGecko's public data." },
+  { slug: "nvdax", symbol: "NVDAx", name: "NVIDIA xStock", issuer: "Backed", group: "equity", coinId: "nvidia-xstock", mint: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh", usdPeg: null, census: "skip-large",
+    about: "Tokenised NVIDIA exposure from Backed's xStocks, issued on Solana at the mint CoinGecko lists for this coin." },
+  { slug: "tslax", symbol: "TSLAx", name: "Tesla xStock", issuer: "Backed", group: "equity", coinId: "tesla-xstock", mint: "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB", usdPeg: null, census: "skip-large",
+    about: "Tokenised Tesla exposure from Backed's xStocks." },
+  { slug: "aaplx", symbol: "AAPLx", name: "Apple xStock", issuer: "Backed", group: "equity", coinId: "apple-xstock", mint: "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp", usdPeg: null, census: "skip-large",
+    about: "Tokenised Apple exposure from Backed's xStocks." },
+  { slug: "msftx", symbol: "MSFTx", name: "Microsoft xStock", issuer: "Backed", group: "equity", coinId: "microsoft-xstock", mint: "XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX", usdPeg: null, census: "skip-large",
+    about: "Tokenised Microsoft exposure from Backed's xStocks." },
+  { slug: "googlx", symbol: "GOOGLx", name: "Alphabet xStock", issuer: "Backed", group: "equity", coinId: "alphabet-xstock", mint: "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN", usdPeg: null, census: "skip-large",
+    about: "Tokenised Alphabet exposure from Backed's xStocks." },
+  { slug: "usdc", symbol: "USDC", name: "USDC", issuer: "Circle", group: "stablecoin", coinId: "usd-coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", usdPeg: 1, census: "skip-large",
+    about: "Circle's US dollar stablecoin on Solana. A full holder census is not requested: the public RPC cannot return every USDC token account in a page read. The holder figure is the share in the largest accounts." },
+  { slug: "usdt", symbol: "USDT", name: "Tether USD", issuer: "Tether", group: "stablecoin", coinId: "tether", mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", usdPeg: 1, census: "skip-large",
+    about: "Tether's US dollar stablecoin on Solana. Holder data on this desk is the largest token accounts, not a full census." },
+  { slug: "pyusd", symbol: "PYUSD", name: "PayPal USD", issuer: "PayPal", group: "stablecoin", coinId: "paypal-usd", mint: "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", usdPeg: 1, census: "skip-large",
+    about: "PayPal USD on Solana, read against a one-dollar reference." },
+];
+
+// CoinGecko categories used for context on the desk and in the weekly note.
+export const CATEGORY_IDS = ["tokenized-treasuries", "tokenized-stock", "xstocks-ecosystem", "stablecoins"];
+
+// ---------------------------------------------------------------- formatting
+
+export function isNum(a) {
+  return typeof a === "number" && Number.isFinite(a);
+}
+
+export function fmtWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return NOT_RETURNED;
+  const s = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hourCycle: "h23" }).format(d);
+  return s + " UTC";
+}
+
+export function fmtDay(t) {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(t));
+}
+
+export function fmtUsd(a, compact = false) {
+  if (!isNum(a)) return NOT_RETURNED;
+  if (compact && Math.abs(a) >= 1e3) {
+    return new Intl.NumberFormat("en-GB", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 }).format(a);
+  }
+  const abs = Math.abs(a);
+  const digits = abs >= 1e3 ? 0 : abs === 0 || abs >= 100 ? 2 : abs >= 1 ? 4 : 6;
+  return new Intl.NumberFormat("en-GB", { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(a);
+}
+
+export function fmtUnits(raw, decimals) {
+  const n = toUnits(raw, decimals);
+  if (!isNum(n)) return NOT_RETURNED;
+  const digits = n >= 1e6 ? 0 : 2;
+  return new Intl.NumberFormat("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
+}
+
+export function fmtPct(a) {
+  if (!isNum(a)) return NOT_RETURNED;
+  return new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(a) + "%";
+}
+
+export function fmtBp(a) {
+  if (!isNum(a)) return NOT_RETURNED;
+  return new Intl.NumberFormat("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(a) + " bp";
+}
+
+export function fmtShare(a) {
+  return isNum(a) ? new Intl.NumberFormat("en-GB", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(a) : NOT_RETURNED;
+}
+
+export function fmtCount(a) {
+  return isNum(a) ? new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 }).format(a) : NOT_RETURNED;
+}
+
+// ---------------------------------------------------------------- derived figures
+
+/** Raw supply string is a positive integer. */
+export function hasSupply(raw) {
+  return !!raw && /^[0-9]+$/.test(raw) && !/^0+$/.test(raw);
+}
+
+/** Raw supply string is exactly zero (e.g. OUSG on Solana). */
+export function zeroSupply(raw) {
+  return !!raw && /^0+$/.test(raw);
+}
+
+/** Raw integer amount -> token units, using BigInt so large supplies do not lose precision first. */
+export function toUnits(raw, decimals) {
+  if (!raw || decimals == null || decimals < 0 || decimals > 18 || !/^\d+$/.test(raw)) return null;
+  try {
+    const big = BigInt(raw);
+    const scale = 10n ** BigInt(decimals);
+    const whole = big / scale;
+    const frac = (big % scale).toString().padStart(decimals, "0").slice(0, 6);
+    const n = Number(frac.length ? whole.toString() + "." + frac : whole.toString());
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Derived: Solana supply x CoinGecko price. */
+export function valueAt(raw, decimals, price) {
+  const units = toUnits(raw, decimals);
+  return isNum(units) && isNum(price) ? units * price : null;
+}
+
+/** Gap of a against reference b, in basis points. */
+export function gapBp(a, b) {
+  return isNum(a) && isNum(b) && b !== 0 ? ((a - b) / b) * 1e4 : null;
+}
+
+/** Share of supply held by the given raw amounts (0..1). */
+export function topShare(amounts, supplyRaw) {
+  if (!amounts.length || !supplyRaw || !/^\d+$/.test(supplyRaw)) return null;
+  try {
+    const supply = BigInt(supplyRaw);
+    if (supply === 0n) return null;
+    let sum = 0n;
+    for (const a of amounts) {
+      if (!/^\d+$/.test(a)) return null;
+      sum += BigInt(a);
+    }
+    return Number((1000000n * sum) / supply) / 1e6;
+  } catch {
+    return null;
+  }
+}
+
+export function tone(a) {
+  return !isNum(a) || Math.abs(a) < 0.05 ? "flat" : a > 0 ? "up" : "down";
+}
+
+export function programLabel(owner) {
+  return owner === SPL_TOKEN ? "SPL Token" : owner === TOKEN_2022 ? "Token-2022" : owner || NOT_RETURNED;
+}
+
+/** A read counts as useful when at least one price or one supply came back. */
+export function hasFigures(desk) {
+  return !!desk && Array.isArray(desk.assets) && desk.assets.some((a) => a.priceUsd != null || a.supplyRaw != null);
+}
+
+// ---------------------------------------------------------------- read configs
+
+export function browserConfig() {
+  return { browser: true, rpcUrl: BROWSER_RPC_URL, rpcHost: "solana-rpc.publicnode.com", coinGeckoKey: "", notice: null };
+}
+
+/** Server fallback config. SOLANA_RPC_URL is honoured only when it is https. */
+export function serverConfig(env = {}) {
+  let rpcUrl = SERVER_RPC_URL;
+  let notice = null;
+  if (env.SOLANA_RPC_URL) {
+    try {
+      const u = new URL(env.SOLANA_RPC_URL);
+      if (u.protocol === "https:") rpcUrl = u.toString();
+      else notice = "SOLANA_RPC_URL was not https, so the default RPC was used.";
+    } catch {
+      notice = "SOLANA_RPC_URL was not a valid URL, so the default RPC was used.";
+    }
+  }
+  return { browser: false, rpcUrl, rpcHost: new URL(rpcUrl).host, coinGeckoKey: env.COINGECKO_API_KEY || "", notice };
+}
+
+// ---------------------------------------------------------------- polite rate limiting
+
+/** Serialises calls to one host and keeps a minimum spacing between them. */
+function spacer() {
+  let tail = Promise.resolve();
+  let last = 0;
+  return function (gapMs, fn) {
+    const run = tail.then(async () => {
+      const wait = last + gapMs - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      last = Date.now();
+      return fn();
+    });
+    tail = run.then(() => undefined, () => undefined);
+    return run;
+  };
+}
+const coingeckoQueue = spacer();
+const terminalQueue = spacer();
+const rpcQueue = spacer();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- CoinGecko
+
+function cgHeaders(cfg) {
+  const h = new Headers({ Accept: "application/json" });
+  if (!cfg.browser) h.set("User-Agent", USER_AGENT);
+  if (!cfg.browser && cfg.coinGeckoKey) h.set("x-cg-demo-api-key", cfg.coinGeckoKey);
+  return h;
+}
+
+async function coingecko(path, cfg) {
+  const url = "https://api.coingecko.com/api/v3" + path;
+  if (new URL(url).origin !== "https://api.coingecko.com") throw new Error("Refused a non-CoinGecko URL.");
+  return coingeckoQueue(cfg.browser ? 1100 : cfg.coinGeckoKey ? 400 : 1200, async () => {
+    const go = () => fetch(url, { headers: cgHeaders(cfg), cache: "no-store", signal: AbortSignal.timeout(20000) });
+    const res = await go();
+    if ((res.status === 401 || res.status === 403) && cfg.coinGeckoKey && !cfg.browser) {
+      // A rejected Demo key should not blank the desk: retry keyless.
+      const h = cgHeaders(cfg);
+      h.delete("x-cg-demo-api-key");
+      const again = await fetch(url, { headers: h, cache: "no-store", signal: AbortSignal.timeout(20000) });
+      if (!again.ok) throw new Error("CoinGecko returned " + again.status + " after the key was rejected.");
+      return again.json();
+    }
+    if (res.status === 429) {
+      await sleep(cfg.browser ? 1500 : 3000);
+      const again = await go();
+      if (!again.ok) throw new Error("CoinGecko returned " + again.status + ".");
+      return again.json();
+    }
+    if (!res.ok) throw new Error("CoinGecko returned " + res.status + ".");
+    return res.json();
+  });
+}
+
+function num(a) {
+  return isNum(a) ? a : null;
+}
+
+function numOrString(a) {
+  if (isNum(a)) return a;
+  if (typeof a === "string" && a.trim() !== "") {
+    const n = Number(a);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/** GET /coins/markets for all desk coin ids in one call. */
+export async function readMarkets(coinIds, cfg) {
+  const q = new URLSearchParams({ vs_currency: "usd", ids: coinIds.join(","), price_change_percentage: "24h,7d", precision: "full" });
+  const list = await coingecko("/coins/markets?" + q.toString(), cfg);
+  if (!Array.isArray(list)) throw new Error("CoinGecko markets did not return a list.");
+  const out = new Map();
+  for (const c of list) {
+    if (!c.id) continue;
+    out.set(c.id, {
+      priceUsd: num(c.current_price),
+      change24h: num(c.price_change_percentage_24h_in_currency),
+      change7d: num(c.price_change_percentage_7d_in_currency),
+      globalMarketCap: num(c.market_cap),
+    });
+  }
+  return out;
+}
+
+/** GET /coins/categories, filtered to the desk's categories. */
+export async function readCategories(cfg) {
+  const list = await coingecko("/coins/categories", cfg);
+  if (!Array.isArray(list)) throw new Error("CoinGecko categories did not return a list.");
+  const wanted = new Set(CATEGORY_IDS);
+  const out = [];
+  for (const c of list) {
+    const id = typeof c.id === "string" ? c.id : "";
+    if (!wanted.has(id)) continue;
+    out.push({ id, name: typeof c.name === "string" ? c.name : id, marketCap: num(c.market_cap), change24h: num(c.market_cap_change_24h) });
+  }
+  return out;
+}
+
+/** GET /coins/{id}/market_chart?vs_currency=usd&days=7 -> [{t, price}] */
+export async function readChart(coinId, cfg) {
+  const q = new URLSearchParams({ vs_currency: "usd", days: "7" });
+  const body = await coingecko("/coins/" + encodeURIComponent(coinId) + "/market_chart?" + q.toString(), cfg);
+  if (!Array.isArray(body.prices)) return [];
+  const points = [];
+  for (const p of body.prices) {
+    if (!Array.isArray(p) || p.length < 2) continue;
+    const t = num(p[0]);
+    const price = num(p[1]);
+    if (t != null && price != null) points.push({ t, price });
+  }
+  return points;
+}
+
+// ---------------------------------------------------------------- GeckoTerminal (CoinGecko on-chain API)
+
+/** GET /networks/solana/tokens/multi/{addresses} -> Map(mint -> {priceUsd, reserveUsd}) */
+export async function readPools(mints, cfg) {
+  const url = "https://api.geckoterminal.com/api/v2/networks/solana/tokens/multi/" + mints.join(",");
+  const body = await terminalQueue(700, async () => {
+    const go = () => {
+      const h = new Headers({ Accept: cfg.browser ? "application/json" : "application/json;version=20230203" });
+      if (!cfg.browser) h.set("User-Agent", USER_AGENT);
+      return fetch(url, { headers: h, cache: "no-store", signal: AbortSignal.timeout(20000) });
+    };
+    const res = await go();
+    if (res.status === 429) {
+      await sleep(cfg.browser ? 1500 : 3000);
+      const again = await go();
+      if (!again.ok) throw new Error("GeckoTerminal returned " + again.status + ".");
+      return again.json();
+    }
+    if (!res.ok) throw new Error("GeckoTerminal returned " + res.status + ".");
+    return res.json();
+  });
+  const data = Array.isArray(body.data) ? body.data : [];
+  const out = new Map();
+  for (const item of data) {
+    if (!item || typeof item !== "object") continue;
+    const at = item.attributes;
+    if (!at) continue;
+    const address = typeof at.address === "string" ? at.address : "";
+    if (address) out.set(address, { priceUsd: numOrString(at.price_usd), reserveUsd: numOrString(at.total_reserve_in_usd) });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- Solana JSON-RPC
+
+async function rpc(calls, cfg, opts = {}) {
+  const payload = calls.map((c, i) => ({ jsonrpc: "2.0", id: i + 1, method: c.method, params: c.params }));
+  const send = async () => {
+    const h = new Headers({ "Content-Type": "application/json" });
+    if (!cfg.browser) h.set("User-Agent", USER_AGENT);
+    const res = await fetch(cfg.rpcUrl, { method: "POST", headers: h, body: JSON.stringify(payload), cache: "no-store", signal: AbortSignal.timeout(25000) });
+    const text = await res.text();
+    if (res.status === 429) throw new Error("Solana RPC returned 429.");
+    if (!res.ok) throw new Error("Solana RPC returned " + res.status + ".");
+    const parsed = JSON.parse(text);
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    if (list.length === 1 && list[0]?.error && calls.length === 1) throw new Error(list[0].error?.message || "Solana RPC returned an error.");
+    return list;
+  };
+  return rpcQueue(350, async () => {
+    try {
+      return await send();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (!opts.retry || !msg.includes("429")) throw err;
+      await sleep(2000);
+      return send();
+    }
+  });
+}
+
+function parseMint(account) {
+  if (!account || typeof account !== "object") return { supplyRaw: null, decimals: null, programOwner: null };
+  const owner = typeof account.owner === "string" ? account.owner : null;
+  const info = account.data?.parsed?.info;
+  return {
+    supplyRaw: typeof info?.supply === "string" && /^\d+$/.test(info.supply) ? info.supply : null,
+    decimals: typeof info?.decimals === "number" ? info.decimals : null,
+    programOwner: owner,
+  };
+}
+
+/** getMultipleAccounts (jsonParsed) on each mint, four mints per call. */
+export async function readMints(mints, cfg) {
+  const accounts = new Map();
+  let slot = null;
+  let lastError = null;
+  let anyOk = false;
+  for (let i = 0; i < mints.length; i += 4) {
+    const chunk = mints.slice(i, i + 4);
+    try {
+      const res = await rpc([{ method: "getMultipleAccounts", params: [chunk, { encoding: "jsonParsed" }] }], cfg, { retry: i === 0 });
+      const result = res[0]?.result;
+      if (typeof result?.context?.slot === "number") slot = result.context.slot;
+      const values = Array.isArray(result?.value) ? result.value : [];
+      chunk.forEach((mint, j) => accounts.set(mint, parseMint(values[j])));
+      anyOk = true;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  if (!anyOk && lastError) throw lastError;
+  return { slot, accounts };
+}
+
+function parseLargest(item) {
+  if (!item || item.error) return [];
+  const values = Array.isArray(item.result?.value) ? item.result.value : [];
+  const out = [];
+  for (const v of values) {
+    if (!v || typeof v !== "object") continue;
+    const address = typeof v.address === "string" ? v.address : "";
+    const amount = typeof v.amount === "string" ? v.amount : "";
+    if (address && /^\d+$/.test(amount)) out.push({ address, amountRaw: amount });
+  }
+  return out;
+}
+
+/** getTokenLargestAccounts, one mint at a time; stops at the first refusal. */
+export async function readLargest(mints, cfg) {
+  const out = new Map();
+  for (let i = 0; i < mints.length; i += 1) {
+    const chunk = mints.slice(i, i + 1);
+    let res;
+    try {
+      res = await rpc(chunk.map((m) => ({ method: "getTokenLargestAccounts", params: [m] })), cfg, { retry: false });
+    } catch {
+      break;
+    }
+    chunk.forEach((mint, j) => {
+      const list = parseLargest(res[j]);
+      if (list.length) out.set(mint, list);
+    });
+  }
+  return out;
+}
+
+function leU64(b64) {
+  try {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    if (bytes.length < 8) return null;
+    let v = 0n;
+    for (let i = 0; i < 8; i += 1) v += BigInt(bytes[i]) << (8n * BigInt(i));
+    return v;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Token-account census for small mints: getProgramAccounts with a mint filter and an 8-byte slice
+ * of the balance (offset 64). Returns the count of non-zero token accounts and the 20 largest.
+ */
+export async function readCensus(mint, programOwner, cfg) {
+  if (programOwner !== TOKEN_2022 && programOwner !== SPL_TOKEN) {
+    return { count: null, largest: [], reason: "The token program was not identified, so the account scan was not sent." };
+  }
+  const filters = [{ memcmp: { offset: 0, bytes: mint } }];
+  if (programOwner === SPL_TOKEN) filters.unshift({ dataSize: 165 });
+  let res;
+  try {
+    res = await rpc([{ method: "getProgramAccounts", params: [programOwner, { encoding: "base64", filters, dataSlice: { offset: 64, length: 8 } }] }], cfg, { retry: false });
+  } catch {
+    return { count: null, largest: [], reason: "The RPC did not return a token-account list." };
+  }
+  const item = res[0];
+  let list = null;
+  if (item && !item.error) {
+    const r = item.result;
+    list = Array.isArray(r) ? r : r && typeof r === "object" && Array.isArray(r.value) ? r.value : null;
+  }
+  if (!list) return { count: null, largest: [], reason: "The RPC did not return a token-account list." };
+  if (list.length > 40000) return { count: null, largest: [], reason: "The token-account list was too large to count on this read." };
+  const rows = [];
+  for (const a of list) {
+    if (!a || typeof a !== "object") continue;
+    const pubkey = typeof a.pubkey === "string" ? a.pubkey : "";
+    const data = a.account?.data;
+    const b64 = Array.isArray(data) ? data[0] : data;
+    if (!pubkey || typeof b64 !== "string") continue;
+    const amount = leU64(b64);
+    if (amount != null && amount !== 0n) rows.push({ address: pubkey, amount });
+  }
+  rows.sort((a, b) => (a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : 0));
+  return { count: rows.length, largest: rows.slice(0, 20).map((r) => ({ address: r.address, amountRaw: r.amount.toString() })), reason: null };
+}
+
+// ---------------------------------------------------------------- the desk read
+
+export function emptyAssetRead(slug) {
+  return { slug, priceUsd: null, change24h: null, change7d: null, globalMarketCap: null, poolPriceUsd: null, poolReserveUsd: null, poolStatus: "unread", supplyRaw: null, decimals: null, programOwner: null, slot: null, largest: null, holderCount: null };
+}
+
+/**
+ * Reads the whole desk. onFirstPass (optional) receives the read as soon as prices, pools and
+ * supplies are in, before the slower token-account scan (server read only).
+ */
+export async function readDesk(cfg, onFirstPass) {
+  const failures = [];
+  if (cfg.notice) failures.push(cfg.notice);
+  const why = (fallback) => (err) => {
+    failures.push(err instanceof Error ? err.message : fallback);
+  };
+
+  const marketsP = readMarkets(ASSETS.map((a) => a.coinId), cfg).catch((e) => (why("CoinGecko markets did not answer.")(e), new Map()));
+  const categoriesP = readCategories(cfg).catch((e) => (why("CoinGecko categories did not answer.")(e), []));
+  const poolsP = readPools(ASSETS.map((a) => a.mint), cfg)
+    .then((pools) => ({ ok: true, pools }))
+    .catch((e) => (why("GeckoTerminal did not answer.")(e), { ok: false, pools: new Map() }));
+  const mintsP = readMints(ASSETS.map((a) => a.mint), cfg).catch((e) => (why("Solana RPC did not return mint accounts.")(e), { slot: null, accounts: new Map() }));
+
+  const [markets, categories, pools, mints] = await Promise.all([marketsP, categoriesP, poolsP, mintsP]);
+
+  const assets = ASSETS.map((a) => {
+    const m = markets.get(a.coinId);
+    const p = pools.pools.get(a.mint);
+    const s = mints.accounts.get(a.mint);
+    const poolPrice = p?.priceUsd ?? null;
+    return {
+      ...emptyAssetRead(a.slug),
+      priceUsd: m?.priceUsd ?? null,
+      change24h: m?.change24h ?? null,
+      change7d: m?.change7d ?? null,
+      globalMarketCap: m?.globalMarketCap ?? null,
+      poolPriceUsd: poolPrice,
+      poolReserveUsd: p?.reserveUsd ?? null,
+      // "none" = GeckoTerminal answered but has no Solana pool price for this token (BUIDL).
+      poolStatus: pools.ok ? (poolPrice == null ? "none" : "quoted") : "unread",
+      supplyRaw: s?.supplyRaw ?? null,
+      decimals: s?.decimals ?? null,
+      programOwner: s?.programOwner ?? null,
+    };
+  });
+
+  const desk = {
+    fetchedAt: new Date().toISOString(),
+    slot: mints.slot,
+    rpcHost: cfg.rpcHost,
+    usedCoinGeckoKey: !!cfg.coinGeckoKey && !cfg.browser,
+    categories,
+    assets,
+    failures: [...new Set(failures)],
+  };
+  if (onFirstPass) onFirstPass(structuredClone(desk));
+
+  // publicnode (the browser RPC) does not serve token-account scans without a personal token,
+  // so the largest-account pass only runs against other RPCs (the server fallback).
+  if (!cfg.rpcHost.includes("publicnode.com")) {
+    let largest = new Map();
+    try {
+      largest = await readLargest(ASSETS.map((a) => a.mint), cfg);
+    } catch {
+      largest = new Map();
+    }
+    if (largest.size > 0) {
+      for (const a of ASSETS) {
+        const row = desk.assets.find((r) => r.slug === a.slug);
+        const list = largest.get(a.mint);
+        if (row && list?.length) row.largest = list;
+      }
+    }
+    for (const a of ASSETS) {
+      if (a.census !== "try") continue;
+      const row = desk.assets.find((r) => r.slug === a.slug);
+      if (!row) continue;
+      const census = await readCensus(a.mint, row.programOwner, cfg);
+      row.holderCount = census.count;
+      if (census.largest.length) row.largest = census.largest;
+    }
+  }
+  desk.failures = [...new Set(desk.failures)];
+  return desk;
+}

@@ -1,0 +1,19 @@
+# Solana Tokenisation Desk (Trust the Signal) on Cloudflare Workers.
+# The name differs from the live deployment on purpose, so a deploy from this repo
+# does not replace the running site by accident. Change it if you want it to.
+name = "solana-tokenisation-desk"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+# Static files (CSS, browser JS, icon). Matching files are served before the Worker runs.
+[assets]
+directory = "./public"
+
+[observability]
+enabled = true
+
+# Optional settings (none are required; the desk runs keyless):
+#   COINGECKO_API_KEY  CoinGecko Demo key, sent only on the server fallback (/api/desk, /api/chart).
+#                      Set with:  npx wrangler secret put COINGECKO_API_KEY
+#   SOLANA_RPC_URL     https RPC for the server fallback only (default https://api.mainnet-beta.solana.com).
+#                      Set with:  npx wrangler secret put SOLANA_RPC_URL

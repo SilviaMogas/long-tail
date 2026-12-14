@@ -1,0 +1,22 @@
+{
+  "name": "solana-tokenisation-desk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Trust the Signal research desk for tokenised treasuries, equities and stablecoins on Solana, using CoinGecko prices and Solana on-chain supply.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Silvia Mogas / Trust The Signal",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test:live": "node test/live-read.mjs",
+    "test:worker": "node test/worker-smoke.mjs",
+    "test": "node test/unit.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
