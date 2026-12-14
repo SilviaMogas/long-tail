@@ -4,7 +4,7 @@
 import {
   ASSETS, SECTIONS, NOT_RETURNED, browserConfig, readDesk, readChart, hasFigures, hasSupply, zeroSupply,
   fmtWhen, fmtDay, fmtUsd, fmtUnits, fmtPct, fmtBp, fmtShare, fmtCount, toUnits, valueAt, gapBp, topShare, tone, programLabel,
-  normalizeChartDays, deskBrief, citation, fmtCiteWhen, issuerForAsset, issuerLabel, issuerBySlug,
+  normalizeChartDays, deskBrief, citation, fmtCiteWhen, issuerForAsset, issuerLabel, issuerBySlug, assetsForIssuer,
 } from "./core.js";
 
 const READ_KEY = "tts-desk-read-v3";
@@ -191,39 +191,49 @@ function citeButton(text) {
   return '<button type="button" class="cite" data-cite="' + esc(text) + '">Cite this</button><span class="cite-status quiet" role="status"></span>';
 }
 
-function loadWatch() {
-  if (watchState) return watchState;
+function readWatch() {
   try {
-    watchState = JSON.parse(localStorage.getItem(WATCH_KEY) || "{}");
+    const parsed = JSON.parse(localStorage.getItem(WATCH_KEY) || "{}");
+    return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
-    watchState = {};
+    return {};
   }
-  if (!watchState || typeof watchState !== "object") watchState = {};
-  return watchState;
 }
 
-function noteWatch(desk) {
-  if (watchNoted) return;
-  watchNoted = true;
-  const state = loadWatch();
-  for (const a of ASSETS) {
-    const row = state[a.slug];
-    if (!row?.on) continue;
-    const r = readFor(desk, a);
-    const changed = !!row.seen && (
-      (row.priceUsd != null && r?.priceUsd != null && row.priceUsd !== r.priceUsd) ||
-      (row.supplyRaw && r?.supplyRaw && row.supplyRaw !== r.supplyRaw)
-    );
-    watchAlerts[a.slug] = { changed, at: row.at || null };
-    state[a.slug] = { on: true, seen: true, at: row.at || new Date().toISOString(), priceUsd: r?.priceUsd ?? null, supplyRaw: r?.supplyRaw ?? null, change24h: r?.change24h ?? null };
-  }
+function saveWatch(state) {
+  watchState = state;
   try {
     localStorage.setItem(WATCH_KEY, JSON.stringify(state));
   } catch {}
 }
 
+function loadWatch() {
+  if (!watchState) watchState = readWatch();
+  return watchState;
+}
+
+/** Record a change only for slugs this view will show, then refresh those baselines from the latest stored list. */
+function noteWatch(desk, slugs) {
+  if (watchNoted || !slugs?.length) return;
+  watchNoted = true;
+  const state = readWatch();
+  for (const slug of slugs) {
+    const row = state[slug];
+    if (!row?.on) continue;
+    const asset = ASSETS.find((a) => a.slug === slug);
+    const r = asset ? readFor(desk, asset) : null;
+    const changed = !!row.seen && (
+      (row.priceUsd != null && r?.priceUsd != null && row.priceUsd !== r.priceUsd) ||
+      (row.supplyRaw && r?.supplyRaw && row.supplyRaw !== r.supplyRaw)
+    );
+    watchAlerts[slug] = { changed, at: row.at || null };
+    state[slug] = { on: true, seen: true, at: row.at || new Date().toISOString(), priceUsd: r?.priceUsd ?? null, supplyRaw: r?.supplyRaw ?? null, change24h: r?.change24h ?? null };
+  }
+  saveWatch(state);
+}
+
 function toggleWatch(slug, desk) {
-  const state = loadWatch();
+  const state = readWatch();
   if (state[slug]?.on) {
     delete state[slug];
     delete watchAlerts[slug];
@@ -232,10 +242,7 @@ function toggleWatch(slug, desk) {
     const r = desk && asset ? readFor(desk, asset) : null;
     state[slug] = { on: true, seen: true, at: new Date().toISOString(), priceUsd: r?.priceUsd ?? null, supplyRaw: r?.supplyRaw ?? null, change24h: r?.change24h ?? null };
   }
-  watchState = state;
-  try {
-    localStorage.setItem(WATCH_KEY, JSON.stringify(state));
-  } catch {}
+  saveWatch(state);
 }
 
 function watchButton(slug) {
@@ -678,7 +685,8 @@ function issuerPage(issuer, desk, source) {
   });
   const bars = models.map((m) => {
     const width = m.value != null && total > 0 ? Math.max(0, Math.min(100, (m.value / total) * 100)) : 0;
-    return "<li><span><a href=\"/asset/" + m.asset.slug + "\">" + esc(m.asset.symbol) + "</a> " + watchButton(m.asset.slug) + "</span><strong>" + esc(m.value == null ? (m.zero ? "No supply on this mint" : NOT_RETURNED) : fmtUsd(m.value, true)) + "</strong>" +
+    const changed = watchAlerts[m.asset.slug]?.changed;
+    return "<li><span><a href=\"/asset/" + m.asset.slug + "\">" + esc(m.asset.symbol) + "</a> " + watchButton(m.asset.slug) + (changed ? ' <span class="since">Changed since the last visit in this browser.</span>' : "") + "</span><strong>" + esc(m.value == null ? (m.zero ? "No supply on this mint" : NOT_RETURNED) : fmtUsd(m.value, true)) + "</strong>" +
       '<span class="bar" role="img" aria-label="' + esc(m.asset.symbol + " share of this issuer") + '"><span style="width:' + width.toFixed(1) + '%"></span></span></li>';
   }).join("");
   return '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker"><a href="/">Desk</a> · Issuer</p><h1>' + esc(label) + "</h1>" +
@@ -776,7 +784,7 @@ async function start() {
       paintChart();
       return;
     }
-    const groupBtn = e.target.closest("[data-group]");
+    const groupBtn = e.target.closest("button[data-group]");
     if (groupBtn) {
       filter.group = groupBtn.dataset.group;
       applyFilter();
@@ -866,7 +874,9 @@ async function start() {
 
   const noteSupply = (desk) => {
     if (!hasFigures(desk)) return;
-    noteWatch(desk);
+    if (page === "desk") noteWatch(desk, ASSETS.map((a) => a.slug));
+    else if (page === "asset" && asset) noteWatch(desk, [asset.slug]);
+    else if (page === "issuer" && issuerRow) noteWatch(desk, assetsForIssuer(issuerRow).map((a) => a.slug));
     if (supplyNoted) return;
     supplyNoted = true;
     supplyNote = recallSupply(desk);

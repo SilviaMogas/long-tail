@@ -45,5 +45,6 @@ assert.ok(emptyBrief.reading.includes("not a recommendation"));
 const feed = atomFeed({ fetchedAt: "2026-12-14T18:40:00.000Z", assets: [] }, "https://example.test");
 assert.ok(feed.includes("<feed"));
 assert.ok(feed.includes("Not a recommendation"));
+assert.ok(feed.includes("<author><name>Trust the Signal</name></author>"));
 assert.ok(feed.includes("https://example.test/note"));
 console.log("unit: all checks passed");
