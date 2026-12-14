@@ -319,9 +319,15 @@ export async function readCategories(cfg) {
   return out;
 }
 
-/** GET /coins/{id}/market_chart?vs_currency=usd&days=7 -> [{t, price}] */
-export async function readChart(coinId, cfg) {
-  const q = new URLSearchParams({ vs_currency: "usd", days: "7" });
+/** Chart windows the public CoinGecko call will accept. Anything else is seven days. */
+export function normalizeChartDays(days) {
+  const n = Number(days);
+  return n === 30 || n === 90 ? n : 7;
+}
+
+/** GET /coins/{id}/market_chart?vs_currency=usd&days=7|30|90 -> [{t, price}] */
+export async function readChart(coinId, cfg, days = 7) {
+  const q = new URLSearchParams({ vs_currency: "usd", days: String(normalizeChartDays(days)) });
   const body = await coingecko("/coins/" + encodeURIComponent(coinId) + "/market_chart?" + q.toString(), cfg);
   if (!Array.isArray(body.prices)) return [];
   const points = [];

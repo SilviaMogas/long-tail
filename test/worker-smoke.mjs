@@ -9,7 +9,7 @@ const checks = [
   ["/asset/nope", 404, "could not be found"],
   ["/static/app.js", 200, "readDesk"],
   ["/static/core.js", 200, "GyWgeqpy5GueU2YbkE8xqUeVEokCMMCEeUrfbtMw6phr"],
-  ["/static/desk.css", 200, "--bg:#141311"],
+  ["/static/desk.css", 200, "--bg:#f4f1ea"],
   ["/api/chart/usd-coin", 200, "["],
 ];
 let failed = 0;

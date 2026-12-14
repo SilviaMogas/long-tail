@@ -49,6 +49,12 @@ assert.ok(method.body.includes("/static/desk.css"), "method page links the style
 const deskPage = await hit((req, env) => worker.fetch(req, env), "/");
 assert.ok(deskPage.body.includes("/static/app.js"), "desk page loads the browser app");
 assert.ok(deskPage.body.includes("/icon.svg"), "desk page links the icon");
+assert.ok(deskPage.body.includes("https://www.trustthesignal.media/"), "masthead links to Trust the Signal");
+assert.ok(deskPage.body.includes('property="og:title"'), "pages carry an Open Graph title");
+const assetShell = await hit((req, env) => worker.fetch(req, env), "/asset/buidl");
+assert.ok(assetShell.body.includes("BUIDL"), "asset shell names the asset");
+assert.ok(assetShell.body.includes("og:image"), "asset pages carry an Open Graph image");
+assert.ok(assetShell.body.includes("/og.svg"));
 assert.equal(deskPage.body.includes("secret-demo-key"), false);
 
 const withKey = await hit((req, env) => worker.fetch(req, env), "/", "GET", { COINGECKO_API_KEY: "secret-demo-key", SOLANA_RPC_URL: "https://rpc.example" });
@@ -70,10 +76,13 @@ assert.equal(unknownCoin.type, "application/json");
 assert.deepEqual(JSON.parse(unknownCoin.body), { error: "Not a coin on this desk." });
 assert.equal(fetches, 0, "an unknown chart coin is rejected before fetch");
 
-const chart = await hit((req) => dispatch(new Request("https://desk.local/api?path=/api/chart/usd-coin")), "");
+const chart = await hit((req) => dispatch(new Request("https://desk.local/api?path=/api/chart/usd-coin&days=90")), "");
 assert.equal(chart.status, 200, "chart rewrite");
 assert.equal(chart.type, "application/json");
 assert.deepEqual(JSON.parse(chart.body), []);
+const chartDefault = await hit((req, env) => worker.fetch(req, env), "/api/chart/usd-coin?days=14");
+assert.equal(chartDefault.status, 200, "an unsupported window falls back to seven days");
+assert.deepEqual(JSON.parse(chartDefault.body), []);
 
 const desk = await hit((req) => dispatch(req), "/api/desk");
 assert.equal(desk.status, 200);
@@ -97,10 +106,12 @@ assert.equal(new URL(fromQuery.url).pathname, "/note");
 const rejected = requestForHandler(new Request("https://desk.local/api?path=//evil.example"));
 assert.equal(new URL(rejected.url).pathname, "/api");
 
-for (const file of ["public/icon.svg", "public/static/app.js", "public/static/core.js", "public/static/desk.css"]) {
+for (const file of ["public/icon.svg", "public/og.svg", "public/static/app.js", "public/static/core.js", "public/static/desk.css"]) {
   assert.ok(readFileSync(file, "utf8").length > 0, file + " is a static file");
 }
+assert.ok(readFileSync("public/og.svg", "utf8").includes("#f4f1ea"));
 assert.ok(readFileSync("public/static/core.js", "utf8").includes("GyWgeqpy5GueU2YbkE8xqUeVEokCMMCEeUrfbtMw6phr"));
-assert.ok(readFileSync("public/static/desk.css", "utf8").includes("--bg:#141311"));
+assert.ok(readFileSync("public/static/desk.css", "utf8").includes("--bg:#f4f1ea"));
+assert.ok(readFileSync("public/static/desk.css", "utf8").includes("--red:#d62828"));
 
 console.log("routes: all checks passed");
