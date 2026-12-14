@@ -19,7 +19,7 @@ assert.ok(hasSupply("10") && !hasSupply("0") && zeroSupply("000") && !zeroSupply
 assert.equal(fmtBp(12.34), "+12.3 bp");
 assert.equal(fmtUsd(null), "Not returned");
 assert.match(fmtUsd(1), /1\.0000$/);
-assert.match(fmtUsd(2.5e9, true), /2\.5bn$/);
+assert.equal(fmtUsd(2.5e9, true), "US$2.50bn");
 assert.equal(fmtPct(-1.234), "-1.23%");
 assert.equal(tone(0.01), "flat");
 console.log("unit: all checks passed");
