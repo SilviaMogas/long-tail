@@ -11,6 +11,25 @@ This is a research view from [Trust the Signal](https://www.trustthesignal.media
 - **Author:** Silvia Mogas / Trust the Signal
 - **License:** MIT
 
+## How Coingecko API is used
+
+The desk calls the public CoinGecko API. No key is required.
+
+- `GET /coins/markets` for the 13 coin ids, with 24 hour and 7 day change: the USD price, the changes, and the global market cap.
+- `GET /coins/categories`: context for CoinGecko's tokenized-treasuries, tokenized-stock, xstocks-ecosystem and stablecoins categories.
+- `GET /coins/{id}/market_chart?vs_currency=usd&days=7`, `30` or `90`: the chart on an asset page.
+- GeckoTerminal `GET /api/v2/networks/solana/tokens/multi/{mints}`: the Solana pool price and reserve. CoinGecko documents GeckoTerminal as its public on-chain API.
+
+**Derived Solana value** is mint supply times the CoinGecko price. It is labelled as derived. It is kept apart from CoinGecko's global market cap, which can cover more than one chain. The **pool gap** is the GeckoTerminal price minus the CoinGecko price, divided by the CoinGecko price, in basis points. A spread of 25 basis points or more is badged Premium or Discount. The footer attributes the figures to the CoinGecko API, GeckoTerminal and Solana mainnet.
+
+## How Solana is used
+
+Supply comes from `getMultipleAccounts` with `jsonParsed` encoding, four mints per call. That returns the raw supply, the decimals and the owning token program: SPL Token or Token-2022. The page names which one came back.
+
+Where the RPC allows it, the server read also asks for `getTokenLargestAccounts`. For the three treasury mints it can run a `getProgramAccounts` census. xStocks and stablecoins are not scanned that way: the account set is too large for a page read. The public RPC a browser can call often refuses those scans, so the largest-account column is left off rather than filled with gaps.
+
+Two gaps are real and are shown as such. **OUSG has zero supply** on the Solana mint Ondo and CoinGecko publish, so it is left out of the derived total. **BUIDL has no Solana pool** on GeckoTerminal. The cell says "No Solana pool", which is not a price of zero.
+
 ## What a reader can do
 
 - **30-second summary.** Four figures at the top: derived Solana value on this desk, the largest category share, the biggest 24 hour move, and the UTC time of the read, plus one auto-generated sentence. The sentence is labelled auto-generated and is not a recommendation.
@@ -81,7 +100,7 @@ Neither is required. The desk runs without them.
 | `COINGECKO_API_KEY` | A CoinGecko Demo key, sent only on the server fallback as `x-cg-demo-api-key`. Never to the browser, never to GeckoTerminal. A rejected key is retried without it. |
 | `SOLANA_RPC_URL` | An https RPC for the server fallback only. The default is `https://api.mainnet-beta.solana.com`. A non-https value is ignored. |
 
-On Cloudflare: `npx wrangler secret put NAME`, or `.dev.vars` for local dev (see `.dev.vars.example`). On Vercel: Project Settings → Environment Variables. Do not commit either value.
+On Cloudflare: `npx wrangler secret put NAME`, or `.dev.vars` for local dev (see `.dev.vars.example`). The same two names, still optional, are listed in `.env.example` for a local `.env`. On Vercel: Project Settings → Environment Variables. Do not commit either value.
 
 ### Caveats
 
