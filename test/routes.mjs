@@ -76,6 +76,16 @@ assert.equal(unknownCoin.type, "application/json");
 assert.deepEqual(JSON.parse(unknownCoin.body), { error: "Not a coin on this desk." });
 assert.equal(fetches, 0, "an unknown chart coin is rejected before fetch");
 
+const unknownPools = await hit((req) => vercel.fetch(req), "/api/pools/not-an-asset");
+assert.equal(unknownPools.status, 404);
+assert.deepEqual(JSON.parse(unknownPools.body), { error: "Not an asset on this desk." });
+assert.equal(fetches, 0, "an unknown pools asset is rejected before fetch");
+const silentPools = await hit((req, env) => worker.fetch(req, env), "/api/pools/nvdax");
+assert.equal(silentPools.status, 200);
+assert.deepEqual(JSON.parse(silentPools.body), [], "a silent GeckoTerminal is an empty pool list, not an invented one");
+const methodExit = await hit((req, env) => worker.fetch(req, env), "/method");
+assert.ok(methodExit.body.includes('id="exit"'), "the method page documents the exit test");
+
 const chart = await hit((req) => dispatch(new Request("https://desk.local/api?path=/api/chart/usd-coin&days=90")), "");
 assert.equal(chart.status, 200, "chart rewrite");
 assert.equal(chart.type, "application/json");

@@ -5,6 +5,7 @@ import {
   ASSETS, SECTIONS, NOT_RETURNED, browserConfig, readDesk, readChart, hasFigures, hasSupply, zeroSupply,
   fmtWhen, fmtDay, fmtUsd, fmtUnits, fmtPct, fmtBp, fmtShare, fmtCount, toUnits, valueAt, gapBp, topShare, tone, programLabel,
   normalizeChartDays, deskBrief, citation, fmtCiteWhen, issuerForAsset, issuerLabel, issuerBySlug, assetsForIssuer,
+  exitRows, exitBrief, fmtPer100, fmtTimes, sizeCheck, readTokenPools, isNum, THIN_COVER,
 } from "./core.js";
 
 const READ_KEY = "tts-desk-read-v3";
@@ -29,6 +30,14 @@ const WATCH_KEY = "tts-watch-v1";
 let watchState = null;
 let watchNoted = false;
 let watchAlerts = {};
+const SIZE_KEY = "tts-size-v1";
+let positionUsd = 10000;
+try {
+  const fromUrl = Number(new URLSearchParams(location.search).get("size"));
+  const saved = Number(localStorage.getItem(SIZE_KEY));
+  if (Number.isFinite(fromUrl) && fromUrl > 0) positionUsd = fromUrl;
+  else if (Number.isFinite(saved) && saved > 0) positionUsd = saved;
+} catch {}
 
 // ---------------------------------------------------------------- read with tab cache
 
@@ -307,7 +316,70 @@ function download(filename, text, type) {
   URL.revokeObjectURL(url);
 }
 
-const EXPORT_KEYS = ["symbol", "name", "category", "issuer", "mint", "priceUsd", "change24hPct", "change7dPct", "supplyRaw", "solanaValueUsd", "poolPriceUsd", "poolGapBp", "pegGapBp", "poolStatus", "badge"];
+const EXPORT_KEYS = ["symbol", "name", "category", "issuer", "mint", "priceUsd", "change24hPct", "change7dPct", "supplyRaw", "solanaValueUsd", "poolReserveUsd", "poolCoverPer100Usd", "poolVolume24hUsd", "poolTurnover24h", "poolPriceUsd", "poolGapBp", "pegGapBp", "poolStatus", "badge"];
+
+// ---------------------------------------------------------------- the exit test
+
+const smallShare = (a) => (isNum(a) && a > 0 && a < 0.0001 ? "under 0.01%" : fmtShare(a));
+
+function sizeLine(x, r) {
+  const check = sizeCheck(positionUsd, r);
+  const share = check.share == null ? "" : fmtUsd(positionUsd, true) + " is " + smallShare(check.share) + " of pool reserve. ";
+  return '<span class="size-out" data-band="' + check.band + '">' + esc(share + check.text) + "</span>";
+}
+
+function sizeBox(label) {
+  return '<div class="sizebox"><label>' + esc(label) + ' <span class="money">US$ <input id="size-input" type="number" inputmode="decimal" min="1" step="1000" value="' + esc(String(positionUsd)) + '"></span></label>' +
+    '<p class="quiet">A size comparison against the reserve GeckoTerminal reports. It is not a quote: the price a trade gets depends on each pool and on routing.</p></div>';
+}
+
+function exitPanel(desk) {
+  const brief = exitBrief(desk);
+  if (!brief.rows.length) return '<section class="exit" aria-labelledby="exit-title"><p class="kicker" id="exit-title">The exit test</p><p class="reading">' + esc(brief.reading) + "</p></section>";
+  const cards = brief.groups.map((g) => "<li><span>" + esc(g.label) + "</span><strong>" + esc(g.cover == null ? NOT_RETURNED : fmtPer100(g.cover).replace(" per US$100", "")) + "</strong><span>" +
+    esc(g.cover == null ? "No asset in this section returned all three figures." : "in Solana pools per US$100 in issue. " + fmtUsd(g.reserve, true) + " of reserve against " + fmtUsd(g.value, true) + " on Solana, " + g.count + " assets.") + "</span>" +
+    (g.cover == null ? "" : citeButton(citation({ figure: g.label + " on Solana: " + fmtPer100(g.cover) + " in issue sat in Solana pools", sources: ["CoinGecko", "GeckoTerminal", "Solana mainnet"], when: brief.when, url: pageUrl("/") }))) + "</li>").join("");
+  const max = Math.max(...brief.rows.map((x) => x.cover), 0);
+  const bars = brief.rows.map((x) => {
+    const r = readFor(desk, x.asset);
+    const width = x.noPool || max <= 0 ? 0 : Math.max(1.5, Math.min(100, (x.cover / max) * 100));
+    const thin = !x.noPool && x.cover < THIN_COVER;
+    const figure = x.noPool ? "No Solana pool" : fmtPer100(x.cover);
+    return '<li data-exit="' + x.asset.slug + '"><span><a href="/asset/' + x.asset.slug + '">' + esc(x.asset.symbol) + "</a>" + (x.noPool ? '<span class="badge">No exit by pool</span>' : thin ? '<span class="badge">Thin</span>' : "") + "</span><strong>" + esc(figure) + "</strong>" +
+      '<span class="bar" role="img" aria-label="' + esc(x.asset.symbol + ": " + figure) + '"><span style="width:' + width.toFixed(1) + '%"></span></span>' +
+      '<span class="sub">' + esc(fmtUsd(x.value, true) + " on Solana. " + (x.noPool ? "GeckoTerminal lists no Solana pool." : "Pool reserve " + fmtUsd(x.reserve, true) + (x.volume == null ? "." : x.turnover != null && x.turnover >= 0.1 ? ", traded " + fmtTimes(x.turnover) + " over in 24 hours." : ". 24 hour pool volume " + fmtUsd(x.volume, true) + "."))) + "</span>" + sizeLine(x, r) + "</li>";
+  }).join("");
+  return '<section class="exit" aria-labelledby="exit-title"><p class="kicker" id="exit-title">The exit test · auto-generated</p>' +
+    "<h2>Tokenised is not the same as tradeable</h2>" +
+    '<p class="reading">' + esc(brief.reading) + "</p>" +
+    '<ul class="facts">' + cards + "</ul>" +
+    sizeBox("Check a position against the pools") +
+    '<ol class="cats exit-rank">' + bars + "</ol>" +
+    '<p class="quiet">Ranked thinnest first. Pool cover is GeckoTerminal\'s total reserve for the token on Solana, divided by the Solana supply at the CoinGecko price. Under US$1 per US$100 is marked Thin. Issuer redemption and venues off Solana are not in this figure. Stablecoins are listed for scale: they are usually what a holder exits into. <a href="/method#exit">Method</a>.</p></section>';
+}
+
+function refreshSize(desk) {
+  for (const li of document.querySelectorAll("[data-exit]")) {
+    const a = ASSETS.find((x) => x.slug === li.dataset.exit);
+    const out = li.querySelector(".size-out");
+    if (!a || !out) continue;
+    const tmp = document.createElement("span");
+    tmp.innerHTML = sizeLine(null, readFor(desk, a));
+    out.replaceWith(tmp.firstChild);
+  }
+}
+
+function poolsTable(asset, pools) {
+  if (pools == null) return '<p class="quiet">Reading the Solana pools from GeckoTerminal.</p>';
+  if (pools === "failed") return '<p class="quiet">GeckoTerminal did not answer the pool list on this read, from this browser or from the server. Nothing has been filled in.</p>';
+  if (!pools.length) return '<p class="quiet">GeckoTerminal did not return a Solana pool for this token on this read.</p>';
+  const rows = pools.slice(0, 8).map((p) => {
+    const check = sizeCheck(positionUsd, { poolStatus: "quoted", poolReserveUsd: p.reserveUsd });
+    return '<tr><th scope="row"><a href="https://www.geckoterminal.com/solana/pools/' + esc(p.address) + '" rel="noopener noreferrer">' + esc(p.name) + '</a><span class="sub">' + esc(p.dex || "DEX not named") + "</span></th><td>" + esc(fmtUsd(p.reserveUsd, true)) + "</td><td>" + esc(fmtUsd(p.volume24hUsd, true)) + "</td><td>" + esc(check.share == null ? NOT_RETURNED : fmtShare(check.share)) + "</td></tr>";
+  }).join("");
+  return '<div class="table-scroll"><table class="accounts"><caption class="sr">Solana pools for ' + esc(asset.symbol) + '</caption><thead><tr><th scope="col">Pool</th><th scope="col">Reserve</th><th scope="col">24h volume</th><th scope="col">' + esc(fmtUsd(positionUsd, true)) + " as a share</th></tr></thead><tbody>" + rows + "</tbody></table></div>" +
+    '<p class="quiet">' + (pools.length > 8 ? "The eight largest of " + pools.length + " pools on GeckoTerminal\'s first page. " : "") + "Reserve and volume are GeckoTerminal figures for each pool. A pool\'s reserve counts both sides of the pair, so what a seller can take out is smaller.</p>";
+}
 
 // ---------------------------------------------------------------- pages
 
@@ -372,6 +444,7 @@ function signalsPanel(desk) {
 
 function deskPage(desk, source) {
   const models = deskModels(desk);
+  const exits = new Map(exitRows(desk).map((x) => [x.asset.slug, x]));
   let total = 0;
   let counted = 0;
   const zeroes = [];
@@ -404,6 +477,10 @@ function deskPage(desk, source) {
     change7dPct: m.r?.change7d ?? null,
     supplyRaw: m.r?.supplyRaw ?? null,
     solanaValueUsd: m.value,
+    poolReserveUsd: exits.get(m.asset.slug)?.reserve ?? null,
+    poolCoverPer100Usd: exits.get(m.asset.slug)?.cover == null ? null : exits.get(m.asset.slug).cover * 100,
+    poolVolume24hUsd: exits.get(m.asset.slug)?.volume ?? null,
+    poolTurnover24h: exits.get(m.asset.slug)?.turnover ?? null,
     poolPriceUsd: m.r?.poolPriceUsd ?? null,
     poolGapBp: m.poolGap,
     pegGapBp: m.pegGap,
@@ -430,20 +507,24 @@ function deskPage(desk, source) {
       url: pageUrl("/asset/" + a.slug),
     });
     const changed = watchAlerts[a.slug]?.changed;
+    const ex = exits.get(a.slug);
+    const coverCell = "<td>" + esc(ex?.noPool && ex.value != null ? "No Solana pool" : ex?.cover == null ? (m.zero ? "No supply on this mint" : NOT_RETURNED) : fmtPer100(ex.cover)) + '<span class="sub">' +
+      esc(ex?.noPool ? "Nothing to sell into on a Solana DEX" : ex?.reserve == null ? "Pool reserve not returned" : "Reserve " + fmtUsd(ex.reserve, true) + (ex.volume == null ? "" : ". 24h volume " + fmtUsd(ex.volume, true))) + "</span></td>";
     return '<tr class="' + (m.mover ? "mover " : "") + (changed ? "since-visit" : "") + '" data-group="' + a.group + '" data-symbol="' + esc(a.symbol) + '" data-search="' + esc((a.symbol + " " + a.name + " " + a.issuer).toLowerCase()) +
-      '" data-value="' + (m.value == null ? "" : String(m.value)) + '" data-price="' + (r?.priceUsd == null ? "" : String(r.priceUsd)) + '" data-change="' + (m.change == null ? "" : String(m.change)) + '" data-gap="' + (m.poolGap == null ? "" : String(m.poolGap)) + '">' +
+      '" data-value="' + (m.value == null ? "" : String(m.value)) + '" data-price="' + (r?.priceUsd == null ? "" : String(r.priceUsd)) + '" data-change="' + (m.change == null ? "" : String(m.change)) + '" data-gap="' + (m.poolGap == null ? "" : String(m.poolGap)) + '" data-cover="' + (ex?.cover == null ? "" : String(ex.cover)) + '">' +
       '<th scope="row"><a href="/asset/' + a.slug + '">' + esc(a.symbol) + "</a>" + badges + '<span class="sub">' + esc(a.name) + "<br>" + issuerHtml + "</span>" + citeButton(rowCite) + watchButton(a.slug) +
       (changed ? '<span class="sub">Changed since the last visit in this browser.</span>' : "") + "</th>" +
       "<td>" + esc(GROUP_LABEL[a.group] || a.group) + "</td>" +
       "<td>" + esc(m.zero ? "No supply on this mint" : fmtUnits(r?.supplyRaw ?? null, r?.decimals ?? null)) +
       '<span class="sub">' + esc(m.zero ? "No tokens in issue on Solana" : "At CoinGecko price " + fmtUsd(m.value, true)) + "</span></td>" +
+      coverCell +
       "<td>" + esc(fmtUsd(r?.priceUsd)) + '<span class="sub">Global cap ' + esc(fmtUsd(r?.globalMarketCap, true)) + "</span></td>" +
       '<td class="' + tone(m.change) + '">' + esc(fmtPct(m.change)) + "</td>" +
       '<td class="' + tone(gapTone) + '">' + esc(gapText) + '<span class="sub">' + esc(gapSub) + "</span></td>" + holders + "</tr>";
   });
   const sortHead = (key, label) => '<th scope="col" data-sort-col="' + key + '" aria-sort="' + (filter.sort === key ? (filter.dir === "asc" ? "ascending" : "descending") : "none") + '"><button type="button" data-sort="' + key + '">' + label + "</button></th>";
   const table = '<div class="table-scroll" tabindex="0"><table id="desk-table"><caption class="sr">All assets on the desk</caption><thead><tr>' +
-    sortHead("symbol", "Asset") + '<th scope="col">Category</th>' + sortHead("value", "Solana supply") + sortHead("price", "CoinGecko") + sortHead("change", "24h") + sortHead("gap", "Pool gap") +
+    sortHead("symbol", "Asset") + '<th scope="col">Category</th>' + sortHead("value", "Solana supply") + sortHead("cover", "In pools") + sortHead("price", "CoinGecko") + sortHead("change", "24h") + sortHead("gap", "Pool gap") +
     (showHolders ? '<th scope="col">Largest accounts</th>' : "") + "</tr></thead><tbody>" + rows.join("") + "</tbody></table></div>";
   const chips = [["all", "All"], ["treasury", "Treasuries"], ["equity", "xStocks"], ["stablecoin", "Stablecoins"]].map(([id, label]) =>
     '<button type="button" data-group="' + id + '" aria-pressed="' + (filter.group === id ? "true" : "false") + '">' + label + "</button>").join("");
@@ -454,8 +535,9 @@ function deskPage(desk, source) {
     '<li><span>Biggest 24h move</span><strong>' + esc(brief.moverText) + '</strong><span>CoinGecko. A move of ' + MOVER_PCT + '% or more is marked on the table.</span>' + citeButton(citation({ figure: "Largest 24 hour move: " + brief.moverText, sources: ["CoinGecko"], when: brief.when, url: pageUrl("/") })) + "</li>" +
     '<li><span>Data freshness</span><strong>' + esc(brief.when) + '</strong><span>UTC time of this read.</span>' + citeButton(citation({ figure: "Desk read at " + brief.when, sources: ["CoinGecko", "Solana mainnet", "GeckoTerminal"], when: brief.when, url: pageUrl("/") })) + "</li></ul>" +
     '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
-  const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Solana · Tokenisation</p><h1>Solana Tokenisation Desk</h1>' +
-    '<p class="lede">What is on Solana, at the CoinGecko price, for tokenised treasuries, tokenised equities and stablecoins. Where a pool exists, the desk shows the gap. When a source is silent, the page says so.</p>' +
+  const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Solana · Tokenisation</p><h1>Can you get out?</h1>' +
+    '<p class="lede">The Solana Tokenisation Desk checks how much of each tokenised treasury, equity and stablecoin in issue on Solana actually sits in Solana pools, so a holder, a treasurer or a writer can size the exit before the entry. Supply is read from Solana mainnet, prices and pool reserves from CoinGecko. When a source is silent, the page says so.</p>' +
+    exitPanel(desk) +
     summary +
     '<ul class="facts">' +
     "<li><span>Solana supply at the CoinGecko price</span><strong>" + esc(counted ? fmtUsd(total, true) : NOT_RETURNED) + "</strong><span>" + esc(derivedNote) + "</span></li>" +
@@ -544,6 +626,13 @@ export function buildNote(desk) {
   } else {
     p.push("This read did not return both a Solana supply and a CoinGecko price for any listed asset, so there is no derived Solana total.");
   }
+  const exit = exitBrief(desk);
+  p.push("The exit test. " + exit.reading);
+  if (exit.rows.length) {
+    const over = exitRows(desk).filter((x) => x.capRatio != null && x.capRatio > 1.05);
+    p.push("Ranked thinnest first: " + exit.rows.map((x) => x.asset.symbol + " " + (x.noPool ? "no Solana pool" : fmtPer100(x.cover))).join("; ") + ". Pool cover is the GeckoTerminal reserve divided by the Solana supply at the CoinGecko price." +
+      (over.length ? " For " + over.map((x) => x.asset.symbol).join(", ") + ", the supply read from the Solana mint, at the CoinGecko price, was larger than the market cap CoinGecko reports. The two are different measures, and the desk does not say why they differ." : ""));
+  }
   const moves = ASSETS.flatMap((a) => {
     const r = readFor(desk, a);
     return r?.change24h == null ? [] : [{ asset: a, change: r.change24h }];
@@ -601,7 +690,7 @@ function notePage(desk, source) {
     colophon({ when: note.when, slot: desk.slot, host: desk.rpcHost, via: source });
 }
 
-function assetPage(asset, desk, source, points, days) {
+function assetPage(asset, desk, source, points, days, pools = null) {
   const r = readFor(desk, asset);
   const poolGap = gapBp(r?.poolPriceUsd ?? null, r?.priceUsd ?? null);
   const pegGap = asset.usdPeg == null ? null : gapBp(r?.priceUsd ?? null, asset.usdPeg);
@@ -612,6 +701,19 @@ function assetPage(asset, desk, source, points, days) {
   const holders = !!((r?.largest && r.largest.length > 0) || r?.holderCount != null);
   const windowDays = normalizeChartDays(days);
   const spread = spreadSentence(asset, r);
+  const ex = exitRows(desk).find((x) => x.asset.slug === asset.slug);
+  const check = sizeCheck(positionUsd, r);
+  const exitCite = citation({
+    figure: asset.symbol + (r?.poolStatus === "none" ? " has no Solana pool on GeckoTerminal" : ex?.cover == null ? " pool cover was not returned" : ": " + fmtPer100(ex.cover) + " in issue on Solana sat in Solana pools"),
+    sources: ["CoinGecko", "GeckoTerminal", "Solana mainnet"],
+    when: fmtCiteWhen(desk.fetchedAt),
+    url: pageUrl("/asset/" + asset.slug),
+  });
+  const exitHtml = '<section class="exit" aria-labelledby="exit-title"><p class="kicker" id="exit-title">The exit test</p><h2>Can this position get out on Solana?</h2>' +
+    sizeBox("Position in " + asset.symbol) +
+    '<p class="reading" id="size-verdict">' + esc((check.share == null ? "" : fmtUsd(positionUsd, true) + " is " + smallShare(check.share) + " of the Solana pool reserve. ") + check.text) + "</p>" +
+    '<p class="meta">' + citeButton(exitCite) + "</p>" +
+    '<h3>Where it trades on Solana</h3><div id="pools-slot">' + (r?.poolStatus === "none" ? '<p class="quiet">GeckoTerminal lists no Solana pool for this token.</p>' : poolsTable(asset, pools)) + "</div></section>";
   const stats = [
     { label: "Solana supply", value: zero ? "No supply on this mint" : fmtUnits(r?.supplyRaw ?? null, r?.decimals ?? null) },
     { label: "At the CoinGecko price", value: zero ? "Not a Solana float" : fmtUsd(value, true) },
@@ -621,6 +723,9 @@ function assetPage(asset, desk, source, points, days) {
     { label: "Global CoinGecko market cap", value: fmtUsd(r?.globalMarketCap, true) },
     { label: "Solana pool price", value: noPool ?? fmtUsd(r?.poolPriceUsd) },
     { label: "Pool reserve", value: noPool ?? fmtUsd(r?.poolReserveUsd, true) },
+    { label: "In pools per US$100 on Solana", value: noPool ?? (ex?.cover == null ? NOT_RETURNED : fmtPer100(ex.cover).replace(" per US$100", "")) },
+    { label: "24h pool volume", value: noPool ?? fmtUsd(r?.poolVolume24hUsd, true) },
+    { label: "Reserve traded over in 24h", value: noPool ?? fmtTimes(ex?.turnover) },
     { label: "Pool vs CoinGecko", value: poolGap != null ? fmtBp(poolGap) : noPool ?? NOT_RETURNED, tone: tone(poolGap) },
     { label: "Vs one-dollar reference", value: asset.usdPeg == null ? "Not a dollar peg" : fmtBp(pegGap), tone: tone(pegGap) },
   ];
@@ -653,7 +758,7 @@ function assetPage(asset, desk, source, points, days) {
     '<a href="https://www.coingecko.com/en/coins/' + asset.coinId + '">CoinGecko</a> · <a href="https://solscan.io/token/' + asset.mint + '">Solscan</a> · <a href="https://www.geckoterminal.com/solana/tokens/' + asset.mint + '">GeckoTerminal</a></p>' +
     '<p class="meta"><a href="/asset/' + asset.slug + '">/asset/' + asset.slug + '</a> <button type="button" data-copy-link>Copy link</button> ' + citeButton(valueCite) + " " + watchButton(asset.slug) + "</p><p id=\"copy-status\" class=\"quiet\" role=\"status\"></p>" +
     embedBox("/embed/asset/" + asset.slug, asset.symbol + " — Trust the Signal") +
-    statsHtml + "<h2>CoinGecko price</h2>" +
+    exitHtml + statsHtml + "<h2>CoinGecko price</h2>" +
     '<div class="segment" role="group" aria-label="Chart window">' + toggles + "</div>" +
     '<div id="chart-slot">' + (points ? chart(points, windowDays, spread) : '<p class="quiet">Reading the CoinGecko series.</p>') + "</div>" +
     (holders ? "<h2>Largest token accounts</h2>" : '<p class="quiet">Largest token accounts are not on this read. The public Solana RPCs a browser can call do not serve that scan without a key.</p>') +
@@ -700,7 +805,7 @@ function issuerPage(issuer, desk, source) {
 
 function embedDeskPage(desk) {
   const brief = deskBrief(desk);
-  return '<main class="wrap embed-card" id="content"><p class="kicker">30-second summary · auto-generated</p><h1>Solana Tokenisation Desk</h1><p class="reading">' + esc(brief.reading) + "</p>" +
+  return '<main class="wrap embed-card" id="content"><p class="kicker">30-second summary · auto-generated</p><h1>Solana Tokenisation Desk</h1><p class="reading">' + esc(exitBrief(desk).reading) + '</p><p class="reading">' + esc(brief.reading) + "</p>" +
     "<ul class=\"facts\"><li><span>Tracked on Solana</span><strong>" + esc(brief.totalText) + "</strong></li><li><span>Largest share</span><strong>" + esc(brief.shareText) + "</strong></li><li><span>Biggest 24h move</span><strong>" + esc(brief.moverText) + "</strong></li><li><span>Read</span><strong>" + esc(brief.when) + "</strong></li></ul>" +
     citeButton(citation({ figure: brief.totalText + " tokenised assets tracked on Solana", sources: ["CoinGecko", "Solana mainnet"], when: brief.when, url: pageUrl("/") })) +
     '<p class="meta"><a href="/">Open the full desk</a> · <a href="https://www.trustthesignal.media/newsletter">The Signal Dispatch</a></p></main>';
@@ -745,6 +850,7 @@ async function start() {
 
   let current = null;
   let points = null;
+  let pools = null;
   const render = () => {
     if (!current) return;
     try {
@@ -755,7 +861,7 @@ async function start() {
       else if (page === "issuer" && issuerRow) mount(issuerPage(issuerRow, current.desk, current.source));
       else if (page === "embed-desk") mount(embedDeskPage(current.desk));
       else if (page === "embed-asset" && asset) mount(embedAssetPage(asset, current.desk));
-      else mount(assetPage(asset, current.desk, current.source, points, chartDays));
+      else mount(assetPage(asset, current.desk, current.source, points, chartDays, pools));
     } catch (err) {
       console.error(err);
       mount(errorBoundary());
@@ -860,12 +966,43 @@ async function start() {
   });
 
   document.addEventListener("input", (e) => {
+    if (e.target.id === "size-input") {
+      const n = Number(e.target.value);
+      if (!Number.isFinite(n) || n <= 0 || !current) return;
+      positionUsd = n;
+      try {
+        localStorage.setItem(SIZE_KEY, String(n));
+      } catch {}
+      if (page === "desk") refreshSize(current.desk);
+      else if (page === "asset" && asset) {
+        const r = readFor(current.desk, asset);
+        const check = sizeCheck(positionUsd, r);
+        const verdict = document.getElementById("size-verdict");
+        if (verdict) verdict.textContent = (check.share == null ? "" : fmtUsd(positionUsd, true) + " is " + smallShare(check.share) + " of the Solana pool reserve. ") + check.text;
+        const slot = document.getElementById("pools-slot");
+        if (slot && r?.poolStatus !== "none") slot.innerHTML = poolsTable(asset, pools);
+      }
+      return;
+    }
     if (e.target.id !== "desk-search") return;
     filter.q = e.target.value;
     applyFilter();
   });
 
   if (page === "asset" && asset) {
+    readTokenPools(asset.mint, browserConfig())
+      .catch(async () => {
+        const res = await fetch("/api/pools/" + asset.slug, { cache: "no-store" });
+        const list = res.ok ? await res.json() : null;
+        if (!Array.isArray(list) || !list.length) throw new Error("no pools read");
+        return list;
+      })
+      .then((list) => { pools = list; })
+      .catch(() => { pools = "failed"; })
+      .then(() => {
+        const slot = document.getElementById("pools-slot");
+        if (slot && current && readFor(current.desk, asset)?.poolStatus !== "none") slot.innerHTML = poolsTable(asset, pools);
+      });
     getChart(asset.coinId, chartDays)
       .then((p) => { points = p; })
       .catch(() => { points = []; })

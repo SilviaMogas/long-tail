@@ -1,6 +1,6 @@
 // Offline checks of the asset list and the derived-figure maths. Run: npm test
 import assert from "node:assert/strict";
-import { ASSETS, SECTIONS, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays, ISSUERS, issuerBySlug, issuerLabel, citation, deskBrief, atomFeed, assetsForIssuer } from "../public/static/core.js";
+import { ASSETS, SECTIONS, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays, ISSUERS, issuerBySlug, issuerLabel, citation, deskBrief, atomFeed, assetsForIssuer, poolCover, fmtPer100, poolTurnover, sizeCheck, exitRows, exitBrief } from "../public/static/core.js";
 
 assert.equal(ASSETS.length, 13, "13 assets on the desk");
 assert.equal(new Set(ASSETS.map((a) => a.mint)).size, 13, "mints are unique");
@@ -47,4 +47,52 @@ assert.ok(feed.includes("<feed"));
 assert.ok(feed.includes("Not a recommendation"));
 assert.ok(feed.includes("<author><name>Trust the Signal</name></author>"));
 assert.ok(feed.includes("https://example.test/note"));
+// The exit test
+assert.equal(poolCover(5, 100), 0.05);
+assert.equal(poolCover(null, 100), null);
+assert.equal(poolCover(5, 0), null);
+assert.equal(fmtPer100(0.0378), "US$3.78 per US$100");
+assert.equal(fmtPer100(0.00001), "Under US$0.01 per US$100");
+assert.equal(fmtPer100(null), "Not returned");
+assert.equal(poolTurnover(300, 100), 3);
+assert.equal(poolTurnover(300, 0), null);
+assert.equal(sizeCheck(10, { poolStatus: "none" }).band, "no-pool");
+assert.equal(sizeCheck(10, { poolStatus: "quoted", poolReserveUsd: null }).band, "unread");
+assert.equal(sizeCheck(0, { poolStatus: "quoted", poolReserveUsd: 100 }).band, "none");
+assert.equal(sizeCheck(0.5, { poolStatus: "quoted", poolReserveUsd: 100 }).band, "small");
+assert.equal(sizeCheck(3, { poolStatus: "quoted", poolReserveUsd: 100 }).band, "moderate");
+assert.equal(sizeCheck(10, { poolStatus: "quoted", poolReserveUsd: 100 }).band, "visible");
+assert.equal(sizeCheck(30, { poolStatus: "quoted", poolReserveUsd: 100 }).band, "heavy");
+assert.equal(sizeCheck(150, { poolStatus: "quoted", poolReserveUsd: 100 }).band, "larger");
+assert.equal(sizeCheck(150, { poolStatus: "quoted", poolReserveUsd: 100 }).share, 1.5);
+const exitDesk = {
+  fetchedAt: "2026-12-14T18:40:00.000Z",
+  assets: [
+    { slug: "nvdax", supplyRaw: "100000000000", decimals: 8, priceUsd: 100, poolReserveUsd: 5000, poolVolume24hUsd: 10000, poolStatus: "quoted", globalMarketCap: 200000 },
+    { slug: "aaplx", supplyRaw: "100000000000", decimals: 8, priceUsd: 100, poolReserveUsd: 500, poolVolume24hUsd: null, poolStatus: "quoted", globalMarketCap: 50000 },
+    { slug: "buidl", supplyRaw: "1000000000", decimals: 6, priceUsd: 1, poolReserveUsd: null, poolStatus: "none", globalMarketCap: null },
+    { slug: "ousg", supplyRaw: "0", decimals: 6, priceUsd: 110, poolReserveUsd: null, poolStatus: "none", globalMarketCap: null },
+    { slug: "usdc", supplyRaw: "1000000", decimals: 6, priceUsd: 1, poolReserveUsd: null, poolStatus: "unread", globalMarketCap: null },
+  ],
+};
+const ex = new Map(exitRows(exitDesk).map((x) => [x.asset.slug, x]));
+assert.equal(ex.get("nvdax").value, 100000);
+assert.equal(ex.get("nvdax").cover, 0.05);
+assert.equal(ex.get("nvdax").turnover, 2);
+assert.equal(ex.get("nvdax").capRatio, 0.5);
+assert.equal(ex.get("aaplx").capRatio, 2);
+assert.equal(ex.get("buidl").cover, 0, "a listed token with no pool has a cover of zero");
+assert.equal(ex.get("ousg").cover, null, "zero supply is not scored");
+assert.equal(ex.get("usdc").cover, null, "an unread pool is not scored as zero");
+assert.equal(ex.get("spyx").cover, null, "an asset missing from the read is not scored");
+const eb = exitBrief(exitDesk);
+assert.deepEqual(eb.rows.map((x) => x.asset.slug), ["buidl", "aaplx", "nvdax"], "ranked thinnest first");
+assert.equal(eb.thinnest.asset.slug, "aaplx");
+assert.equal(eb.noPool.length, 1);
+assert.equal(eb.groups.find((g) => g.id === "equity").cover, 5500 / 200000);
+assert.ok(eb.reading.includes("US$2.75 sat in the Solana pools"));
+assert.ok(eb.reading.includes("BUIDL"));
+assert.ok(eb.reading.includes("not a recommendation"));
+assert.ok(exitBrief({ assets: [] }).reading.includes("Nothing has been filled in"));
+assert.ok(atomFeed(exitDesk, "https://example.test").includes("The exit test"));
 console.log("unit: all checks passed");

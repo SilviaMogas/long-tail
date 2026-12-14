@@ -178,6 +178,8 @@ export function atomFeed(desk, origin) {
     { id: base + "/note#" + updated, title: "Weekly note — what the desk can say", href: base + "/note", summary: brief.reading },
     { id: base + "/#" + updated + "-total", title: "Derived Solana value on this desk", href: base + "/", summary: brief.totalText + " tokenised assets tracked on Solana, derived from supply times the CoinGecko price. " + brief.reading },
   ];
+  const exit = exitBrief(desk);
+  if (exit.rows.length) items.push({ id: base + "/#" + updated + "-exit", title: "The exit test: pool reserves against Solana supply", href: base + "/", summary: exit.reading + " Auto-generated." });
   if (brief.mover) items.push({ id: base + "/#" + updated + "-mover", title: "Largest 24 hour move: " + brief.mover.symbol, href: base + "/", summary: brief.mover.symbol + " moved " + fmtPct(brief.mover.change) + " in 24 hours, as CoinGecko reported it. Auto-generated. Not a recommendation." });
   const body = items.map((item) => "  <entry>\n    <title>" + xmlEscape(item.title) + "</title>\n    <link href=\"" + xmlEscape(item.href) + "\"/>\n    <id>" + xmlEscape(item.id) + "</id>\n    <updated>" + xmlEscape(updated) + "</updated>\n    <summary>" + xmlEscape(item.summary) + "</summary>\n  </entry>").join("\n");
   return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\">\n  <title>Trust the Signal — Solana Tokenisation Desk</title>\n  <subtitle>Auto-generated from the public read. Not a recommendation.</subtitle>\n  <author><name>Trust the Signal</name></author>\n  <link href=\"" + xmlEscape(base + "/feed.xml") + "\" rel=\"self\"/>\n  <link href=\"" + xmlEscape(base + "/") + "\"/>\n  <updated>" + xmlEscape(updated) + "</updated>\n  <id>" + xmlEscape(base + "/feed.xml") + "</id>\n" + body + "\n</feed>\n";
@@ -288,6 +290,111 @@ export function topShare(amounts, supplyRaw) {
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------- the exit test
+// How much of what is in issue on Solana could leave through Solana pools.
+// Pool cover = GeckoTerminal total reserve for the token / (Solana supply x CoinGecko price).
+
+export const THIN_COVER = 0.01; // under one dollar in pools per hundred in issue
+
+/** Pool reserve as a share of the derived Solana value (0..n), or null when either side is missing. */
+export function poolCover(reserveUsd, valueUsd) {
+  return isNum(reserveUsd) && isNum(valueUsd) && valueUsd > 0 && reserveUsd >= 0 ? reserveUsd / valueUsd : null;
+}
+
+/** "US$3.78 per US$100" for a cover ratio. */
+export function fmtPer100(cover) {
+  if (!isNum(cover)) return NOT_RETURNED;
+  const d = cover * 100;
+  if (d > 0 && d < 0.01) return "Under US$0.01 per US$100";
+  return "US$" + new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(d) + " per US$100";
+}
+
+/** 24 hour pool volume against pool reserve, as a multiple. */
+export function poolTurnover(volumeUsd, reserveUsd) {
+  return isNum(volumeUsd) && isNum(reserveUsd) && reserveUsd > 0 ? volumeUsd / reserveUsd : null;
+}
+
+export function fmtTimes(a) {
+  return isNum(a) ? new Intl.NumberFormat("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(a) + "×" : NOT_RETURNED;
+}
+
+/**
+ * A position against the Solana pools. It is a size comparison, not a quote:
+ * the price a trade gets depends on each pool and on routing.
+ */
+export function sizeCheck(positionUsd, row) {
+  if (!isNum(positionUsd) || positionUsd <= 0) return { band: "none", share: null, text: "Enter a position size in US dollars." };
+  if (row?.poolStatus === "none") return { band: "no-pool", share: null, text: "No Solana pool. GeckoTerminal lists no pool for this token, so there is no on-chain pool to sell into." };
+  const reserve = row?.poolReserveUsd;
+  if (!isNum(reserve) || reserve <= 0) return { band: "unread", share: null, text: "Pool reserve was not returned on this read." };
+  const share = positionUsd / reserve;
+  let band;
+  let text;
+  if (share >= 1) { band = "larger"; text = "Larger than every Solana pool reserve for this token put together."; }
+  else if (share >= 0.25) { band = "heavy"; text = "A quarter or more of all Solana pool reserves for this token."; }
+  else if (share >= 0.05) { band = "visible"; text = "A visible share of the Solana pool reserves."; }
+  else if (share >= 0.01) { band = "moderate"; text = "Between 1% and 5% of the Solana pool reserves."; }
+  else { band = "small"; text = "Under 1% of the Solana pool reserves."; }
+  return { band, share, text };
+}
+
+/** One exit-test row per asset, in desk order. Missing inputs stay null. */
+export function exitRows(desk) {
+  const assets = Array.isArray(desk?.assets) ? desk.assets : [];
+  const bySlug = new Map(assets.map((r) => [r.slug, r]));
+  return ASSETS.map((a) => {
+    const r = bySlug.get(a.slug);
+    const value = hasSupply(r?.supplyRaw) ? valueAt(r.supplyRaw, r.decimals, r.priceUsd) : null;
+    const noPool = r?.poolStatus === "none";
+    const reserve = noPool ? 0 : isNum(r?.poolReserveUsd) ? r.poolReserveUsd : null;
+    const cover = value != null && reserve != null ? poolCover(reserve, value) : null;
+    const cap = isNum(r?.globalMarketCap) && r.globalMarketCap > 0 ? r.globalMarketCap : null;
+    return {
+      asset: a, value, reserve, cover, noPool,
+      zero: zeroSupply(r?.supplyRaw),
+      volume: noPool ? null : isNum(r?.poolVolume24hUsd) ? r.poolVolume24hUsd : null,
+      turnover: noPool ? null : poolTurnover(r?.poolVolume24hUsd, r?.poolReserveUsd),
+      // Derived Solana value against CoinGecko's market cap. Above 1 the two are not the same measure.
+      capRatio: value != null && cap != null ? value / cap : null,
+      cap,
+    };
+  });
+}
+
+/** The headline of the exit test: per-category cover, the thinnest and deepest asset, and one plain reading. */
+export function exitBrief(desk) {
+  const rows = exitRows(desk).filter((x) => x.value != null && x.cover != null);
+  const groups = [
+    { id: "treasury", label: "Treasuries" },
+    { id: "equity", label: "Tokenised equities" },
+    { id: "stablecoin", label: "Stablecoins" },
+  ].map((g) => {
+    const mine = rows.filter((x) => x.asset.group === g.id);
+    const value = mine.reduce((s, x) => s + x.value, 0);
+    const reserve = mine.reduce((s, x) => s + x.reserve, 0);
+    return { ...g, count: mine.length, value: mine.length ? value : null, reserve: mine.length ? reserve : null, cover: mine.length ? poolCover(reserve, value) : null };
+  });
+  const ranked = [...rows].sort((a, b) => a.cover - b.cover);
+  const pooled = ranked.filter((x) => !x.noPool);
+  const noPool = ranked.filter((x) => x.noPool);
+  const thinnest = pooled[0] || null;
+  const deepest = pooled.length ? pooled[pooled.length - 1] : null;
+  const noPoolValue = noPool.reduce((s, x) => s + x.value, 0);
+  const equity = groups.find((g) => g.id === "equity");
+  const when = fmtCiteWhen(desk?.fetchedAt);
+  let reading;
+  if (!rows.length) reading = "This read did not return a Solana supply, a CoinGecko price and a pool reserve for the same asset, so there is no exit test to report. Nothing has been filled in.";
+  else {
+    const parts = [];
+    if (equity?.cover != null) parts.push("For every US$100 of tokenised equities in issue on Solana, " + fmtPer100(equity.cover).replace(" per US$100", "") + " sat in the Solana pools GeckoTerminal tracks");
+    if (thinnest) parts.push("the thinnest pooled asset was " + thinnest.asset.symbol + " at " + fmtPer100(thinnest.cover));
+    if (noPool.length) parts.push(noPool.map((x) => x.asset.symbol).join(" and ") + ", " + fmtUsd(noPoolValue, true) + " on Solana, had no Solana pool at all");
+    const text = parts.join("; ");
+    reading = text.charAt(0).toUpperCase() + text.slice(1) + ". Pool reserve is not the only way out: issuers redeem and other venues trade. This is not a recommendation.";
+  }
+  return { rows: ranked, groups, thinnest, deepest, noPool, noPoolValue, when, reading };
 }
 
 export function tone(a) {
@@ -450,7 +557,7 @@ export async function readChart(coinId, cfg, days = 7) {
 
 // ---------------------------------------------------------------- GeckoTerminal (CoinGecko on-chain API)
 
-/** GET /networks/solana/tokens/multi/{addresses} -> Map(mint -> {priceUsd, reserveUsd}) */
+/** GET /networks/solana/tokens/multi/{addresses} -> Map(mint -> {priceUsd, reserveUsd, volume24hUsd}) */
 export async function readPools(mints, cfg) {
   const url = "https://api.geckoterminal.com/api/v2/networks/solana/tokens/multi/" + mints.join(",");
   const body = await terminalQueue(700, async () => {
@@ -476,9 +583,42 @@ export async function readPools(mints, cfg) {
     const at = item.attributes;
     if (!at) continue;
     const address = typeof at.address === "string" ? at.address : "";
-    if (address) out.set(address, { priceUsd: numOrString(at.price_usd), reserveUsd: numOrString(at.total_reserve_in_usd) });
+    if (address) out.set(address, { priceUsd: numOrString(at.price_usd), reserveUsd: numOrString(at.total_reserve_in_usd), volume24hUsd: numOrString(at.volume_usd?.h24) });
   }
   return out;
+}
+
+/** GET /networks/solana/tokens/{mint}/pools -> the Solana pools GeckoTerminal lists for one token, largest reserve first. */
+export async function readTokenPools(mint, cfg) {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) throw new Error("Not a Solana mint.");
+  const url = "https://api.geckoterminal.com/api/v2/networks/solana/tokens/" + mint + "/pools?page=1";
+  const body = await terminalQueue(700, async () => {
+    const h = new Headers({ Accept: cfg.browser ? "application/json" : "application/json;version=20230203" });
+    if (!cfg.browser) h.set("User-Agent", USER_AGENT);
+    const go = () => fetch(url, { headers: h, cache: "no-store", signal: AbortSignal.timeout(20000) });
+    let res = await go();
+    if (res.status === 429) {
+      await sleep(cfg.browser ? 2500 : 3000);
+      res = await go();
+    }
+    if (!res.ok) throw new Error("GeckoTerminal returned " + res.status + ".");
+    return res.json();
+  });
+  const data = Array.isArray(body?.data) ? body.data : [];
+  const out = [];
+  for (const item of data) {
+    const at = item?.attributes;
+    if (!at || typeof at.address !== "string") continue;
+    const dex = item.relationships?.dex?.data?.id;
+    out.push({
+      address: at.address,
+      name: typeof at.name === "string" ? at.name : at.address,
+      dex: typeof dex === "string" ? dex : null,
+      reserveUsd: numOrString(at.reserve_in_usd),
+      volume24hUsd: numOrString(at.volume_usd?.h24),
+    });
+  }
+  return out.sort((a, b) => (b.reserveUsd ?? -1) - (a.reserveUsd ?? -1));
 }
 
 // ---------------------------------------------------------------- Solana JSON-RPC
@@ -628,7 +768,7 @@ export async function readCensus(mint, programOwner, cfg) {
 // ---------------------------------------------------------------- the desk read
 
 export function emptyAssetRead(slug) {
-  return { slug, priceUsd: null, change24h: null, change7d: null, globalMarketCap: null, poolPriceUsd: null, poolReserveUsd: null, poolStatus: "unread", supplyRaw: null, decimals: null, programOwner: null, slot: null, largest: null, holderCount: null };
+  return { slug, priceUsd: null, change24h: null, change7d: null, globalMarketCap: null, poolPriceUsd: null, poolReserveUsd: null, poolVolume24hUsd: null, poolStatus: "unread", supplyRaw: null, decimals: null, programOwner: null, slot: null, largest: null, holderCount: null };
 }
 
 /**
@@ -664,6 +804,7 @@ export async function readDesk(cfg, onFirstPass) {
       globalMarketCap: m?.globalMarketCap ?? null,
       poolPriceUsd: poolPrice,
       poolReserveUsd: p?.reserveUsd ?? null,
+      poolVolume24hUsd: p?.volume24hUsd ?? null,
       // "none" = GeckoTerminal answered but has no Solana pool price for this token (BUIDL).
       poolStatus: pools.ok ? (poolPrice == null ? "none" : "quoted") : "unread",
       supplyRaw: s?.supplyRaw ?? null,

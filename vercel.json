@@ -19,6 +19,7 @@
     { "source": "/feed.xml", "destination": "/api?path=/feed.xml" },
     { "source": "/api/desk", "destination": "/api?path=/api/desk" },
     { "source": "/api/chart/:coinId", "destination": "/api?path=/api/chart/:coinId" },
+    { "source": "/api/pools/:slug", "destination": "/api?path=/api/pools/:slug" },
     { "source": "/:path*", "destination": "/api?path=/:path*" }
   ]
 }
