@@ -72,13 +72,16 @@ public/
   static/app.js    browser renderer for the desk, note and asset pages, with a tab cache (sessionStorage, ~8 min)
   static/desk.css  styles
   icon.svg
-src/worker.js      Cloudflare Worker: page shells, the /method page, /api/desk and /api/chart fallbacks
-test/              unit, live-read and worker smoke tests
+src/routes.js      shared routing: page shells, the /method page, /api/desk and /api/chart
+src/worker.js      Cloudflare Worker entry (calls src/routes.js)
+api/index.js       Vercel Function entry (calls src/routes.js)
+vercel.json        rewrites dynamic routes to the function; static files come from public/
+test/              unit, route, live-read and worker smoke tests
 wrangler.toml
 ```
 
 The read runs in the **visitor's browser**. Public CoinGecko, GeckoTerminal and `solana-rpc.publicnode.com` allow cross-origin reads. Cloudflare's shared Worker IPs are often rate-limited or refused by those hosts, so a browser read is more reliable.
-If the browser read returns no prices and no supplies, the page calls `/api/desk`, and the Worker makes the same read from the server.
+If the browser read returns no prices and no supplies, the page calls `/api/desk`, and the server (the Worker, or the Vercel Function) makes the same read.
 Requests to each host are spaced out (CoinGecko ~1.1 s, GeckoTerminal 0.7 s, RPC 0.35 s), and a 429 gets one retry.
 
 ## Run locally
@@ -91,7 +94,7 @@ npx wrangler dev          # http://localhost:8787
 Tests:
 
 ```bash
-npm test                  # offline: the asset list and maths
+npm test                  # offline: the asset list, maths, and every server route
 npm run test:live         # live: runs the browser read from Node and checks all 13 assets return a price and a supply
 npm run test:worker       # with wrangler dev running: checks the routes and the /api/desk fallback
 ```
@@ -112,7 +115,26 @@ The Worker name in `wrangler.toml` is `solana-tokenisation-desk`. It is delibera
 | `COINGECKO_API_KEY` | A CoinGecko **Demo** key. It is sent only on the server fallback, as `x-cg-demo-api-key`, never to the browser and never to GeckoTerminal. If the key is rejected, the call is retried without it. |
 | `SOLANA_RPC_URL` | An https RPC for the server fallback only. The default is `https://api.mainnet-beta.solana.com`. |
 
-Set them with `npx wrangler secret put NAME`, or put them in `.dev.vars` for local dev (see `.dev.vars.example`). Never commit them.
+Set them with `npx wrangler secret put NAME`, or put them in `.dev.vars` for local dev (see `.dev.vars.example`). On Vercel, set the same names in Project Settings → Environment Variables. Never commit them.
+
+## Deploy on Vercel
+
+The same routes run as one Node.js Function. `public/` is the static output (`/static/*`, `/icon.svg`). `vercel.json` rewrites `/`, `/note`, `/method`, `/asset/:slug`, `/api/desk`, `/api/chart/:coinId` and any other path onto `api/index.js`, which calls the shared router in `src/routes.js`. Unknown assets and unknown paths return the same HTML 404 the Worker returns. No framework build is required. Wrangler stays a devDependency and is not installed on Vercel (`npm install --omit=dev`), so the Cloudflare CLI cannot fail the Vercel install. There are no production dependencies.
+
+Import the Git repository (root is the project root). `vercel.json` sets the framework, install command and output directory. In the dashboard, use:
+
+| Setting | Value |
+| --- | --- |
+| Framework Preset | Other |
+| Root Directory | `./` |
+| Build Command | empty (no build step) |
+| Output Directory | `public` |
+| Install Command | `npm install --omit=dev` |
+| Node.js Version | 20.x or newer |
+
+`COINGECKO_API_KEY` and `SOLANA_RPC_URL` stay optional. `/api/desk` can run for up to 60 seconds (`maxDuration` on `api/index.js`) because the server read spaces its calls to CoinGecko, GeckoTerminal and the Solana RPC.
+
+`npx vercel dev` needs a Vercel login. The offline route check is `npm test`, which calls the Worker entry and the Vercel Function directly in Node.
 
 ## Known limitations
 

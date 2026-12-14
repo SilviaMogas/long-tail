@@ -1,7 +1,9 @@
 // Solana Tokenisation Desk: shared read logic.
-// Runs in the visitor's browser (public/static/app.js) and in the Worker (src/worker.js) for the
-// server fallback routes. No figure is hardcoded: every number comes from CoinGecko, GeckoTerminal
-// or Solana mainnet at read time. When a source is silent the page says "Not returned".
+// Runs in the visitor's browser (public/static/app.js) and on the server
+// (src/routes.js, from the Cloudflare Worker or the Vercel Function) for the
+// fallback routes. No figure is hardcoded: every number comes from CoinGecko,
+// GeckoTerminal or Solana mainnet at read time. When a source is silent the
+// page says "Not returned".
 
 export const NOT_RETURNED = "Not returned";
 

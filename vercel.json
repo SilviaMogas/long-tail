@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install --omit=dev",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api?path=/" },
+    { "source": "/note", "destination": "/api?path=/note" },
+    { "source": "/method", "destination": "/api?path=/method" },
+    { "source": "/asset/:slug", "destination": "/api?path=/asset/:slug" },
+    { "source": "/api/desk", "destination": "/api?path=/api/desk" },
+    { "source": "/api/chart/:coinId", "destination": "/api?path=/api/chart/:coinId" },
+    { "source": "/:path*", "destination": "/api?path=/:path*" }
+  ]
+}

@@ -11,7 +11,8 @@
     "deploy": "wrangler deploy",
     "test:live": "node test/live-read.mjs",
     "test:worker": "node test/worker-smoke.mjs",
-    "test": "node test/unit.mjs"
+    "test": "node test/unit.mjs && node test/routes.mjs",
+    "test:routes": "node test/routes.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
