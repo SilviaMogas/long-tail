@@ -20,7 +20,10 @@ Nothing is hardcoded. Every figure comes from a live public source at read time.
 | `/asset/{slug}` | One asset: mint, token program (SPL Token / Token-2022), all figures, a CoinGecko price chart (7, 30 or 90 days), the latest Solana pool spread where a pool exists, a copy-link control, and links to CoinGecko, Solscan and GeckoTerminal. |
 | `/note` | The weekly note, written in the browser from the current read. It covers the CoinGecko category caps, the derived Solana total, the largest 24h move, the widest pool gap, the furthest from peg, and treasury supply. Every sentence comes from figures that came back. |
 | `/method` | The methodology: endpoints, what is derived, caveats, and the list of mints. |
-| `/api/desk` | Server fallback. The Worker makes the same read and returns JSON. |
+| `/issuer/{slug}` | One issuer's mints, derived Solana value and share of the desk. Unknown slugs are a 404. |
+| `/embed/desk`, `/embed/asset/{slug}` | Small iframe pages. Unknown assets are a 404. |
+| `/feed.xml` | Atom feed of the auto-generated note and notable lines. |
+| `/api/desk` | Server fallback. The server makes the same read and returns JSON. |
 | `/api/chart/{coinId}?days=7` | Server fallback for the chart (desk coins only). `days` may be 7, 30 or 90. |
 
 ## Assets (13)
@@ -68,6 +71,11 @@ The desk page, in the browser:
 - **Chart.** On an asset page, 7d / 30d / 90d from CoinGecko `market_chart`. The latest pool spread is a sentence under the line. The line is not a pool history. Each window is cached in the tab for about 15 minutes.
 - **Export.** CSV and JSON of the rows on screen. `GET /api/desk` remains the documented public JSON read. The method page lists the fields.
 - **Share.** Each asset is `/asset/{slug}`, with Open Graph title, description and `/og.svg`. Copy link uses the clipboard, and shows the URL if the clipboard is refused.
+- **30-second summary.** Four figures at the top of the desk: derived Solana value, the largest category share, the biggest 24 hour move, and the UTC time of the read, plus one auto-generated line. It is labelled as not a recommendation.
+- **Cite this.** Copies a line with the figure, the source names (CoinGecko, Solana mainnet, GeckoTerminal), a UTC timestamp and a permalink. If the clipboard is refused, the line is shown on the page.
+- **Issuer pages.** `/issuer/{slug}` for BlackRock / Securitize, Ondo, Backed / xStocks, Circle, Tether and PayPal / Paxos. Each page sums that issuer's Solana value, shows its share of the desk, and links every mint. An unknown slug is a 404.
+- **Weekly signal.** The desk does not send email. It links to [The Signal Dispatch](https://www.trustthesignal.media/newsletter). `/feed.xml` is an Atom feed of the auto-generated note and the notable lines. A Watch control on an asset is stored in this browser and, on a later visit, marks a change in price or supply.
+- **Embeds.** `/embed/desk` and `/embed/asset/{slug}` are small pages for an iframe. Those responses allow framing (`frame-ancestors *`). Embed copies the iframe markup.
 
 The server keeps a successful `/api/desk` read for about 90 seconds and a non-empty chart for about five minutes, keyed so a different RPC or CoinGecko key is not served from the wrong entry. The browser still does the primary read.
 

@@ -4,7 +4,7 @@
 import {
   ASSETS, SECTIONS, NOT_RETURNED, browserConfig, readDesk, readChart, hasFigures, hasSupply, zeroSupply,
   fmtWhen, fmtDay, fmtUsd, fmtUnits, fmtPct, fmtBp, fmtShare, fmtCount, toUnits, valueAt, gapBp, topShare, tone, programLabel,
-  normalizeChartDays,
+  normalizeChartDays, deskBrief, citation, fmtCiteWhen, issuerForAsset, issuerLabel, issuerBySlug,
 } from "./core.js";
 
 const READ_KEY = "tts-desk-read-v3";
@@ -25,6 +25,10 @@ let lastRows = [];
 let chartDays = 7;
 let supplyNote = { at: null, changes: [] };
 let supplyNoted = false;
+const WATCH_KEY = "tts-watch-v1";
+let watchState = null;
+let watchNoted = false;
+let watchAlerts = {};
 
 // ---------------------------------------------------------------- read with tab cache
 
@@ -174,6 +178,78 @@ function spreadSentence(asset, r) {
 }
 
 const readFor = (desk, asset) => desk.assets.find((r) => r.slug === asset.slug);
+
+function pageUrl(path) {
+  try {
+    return location.origin + path;
+  } catch {
+    return path;
+  }
+}
+
+function citeButton(text) {
+  return '<button type="button" class="cite" data-cite="' + esc(text) + '">Cite this</button><span class="cite-status quiet" role="status"></span>';
+}
+
+function loadWatch() {
+  if (watchState) return watchState;
+  try {
+    watchState = JSON.parse(localStorage.getItem(WATCH_KEY) || "{}");
+  } catch {
+    watchState = {};
+  }
+  if (!watchState || typeof watchState !== "object") watchState = {};
+  return watchState;
+}
+
+function noteWatch(desk) {
+  if (watchNoted) return;
+  watchNoted = true;
+  const state = loadWatch();
+  for (const a of ASSETS) {
+    const row = state[a.slug];
+    if (!row?.on) continue;
+    const r = readFor(desk, a);
+    const changed = !!row.seen && (
+      (row.priceUsd != null && r?.priceUsd != null && row.priceUsd !== r.priceUsd) ||
+      (row.supplyRaw && r?.supplyRaw && row.supplyRaw !== r.supplyRaw)
+    );
+    watchAlerts[a.slug] = { changed, at: row.at || null };
+    state[a.slug] = { on: true, seen: true, at: row.at || new Date().toISOString(), priceUsd: r?.priceUsd ?? null, supplyRaw: r?.supplyRaw ?? null, change24h: r?.change24h ?? null };
+  }
+  try {
+    localStorage.setItem(WATCH_KEY, JSON.stringify(state));
+  } catch {}
+}
+
+function toggleWatch(slug, desk) {
+  const state = loadWatch();
+  if (state[slug]?.on) {
+    delete state[slug];
+    delete watchAlerts[slug];
+  } else {
+    const asset = ASSETS.find((a) => a.slug === slug);
+    const r = desk && asset ? readFor(desk, asset) : null;
+    state[slug] = { on: true, seen: true, at: new Date().toISOString(), priceUsd: r?.priceUsd ?? null, supplyRaw: r?.supplyRaw ?? null, change24h: r?.change24h ?? null };
+  }
+  watchState = state;
+  try {
+    localStorage.setItem(WATCH_KEY, JSON.stringify(state));
+  } catch {}
+}
+
+function watchButton(slug) {
+  const on = !!loadWatch()[slug]?.on;
+  return '<button type="button" class="cite" data-watch="' + slug + '" aria-pressed="' + (on ? "true" : "false") + '">' + (on ? "Watching" : "Watch") + "</button>";
+}
+
+function digestBlock() {
+  return '<aside class="digest"><p class="kicker">Get the weekly signal</p><p>The Signal Dispatch is Trust the Signal\'s weekly newsletter. This desk does not send email.</p><p><a href="https://www.trustthesignal.media/newsletter">Subscribe to The Signal Dispatch</a> · <a href="/feed.xml">RSS feed of this desk</a></p></aside>';
+}
+
+function embedBox(path, title) {
+  return '<p class="meta"><button type="button" data-embed="' + esc(path) + '" data-embed-title="' + esc(title) + '">Embed</button></p><pre id="embed-code" class="embed-code" hidden></pre>';
+}
 
 function modelRow(asset, r) {
   const change = r?.change24h ?? null;
@@ -338,9 +414,19 @@ function deskPage(desk, source) {
         esc(r?.holderCount != null ? fmtCount(r.holderCount) + " non-zero accounts" : r?.largest?.length ? r.largest.length + " largest accounts" : "Not on this read") + "</span></td>"
       : "";
     const badges = (m.badge ? '<span class="badge">' + esc(m.badge) + "</span>" : "") + (m.mover ? '<span class="badge">24h move</span>' : "");
-    return '<tr class="' + (m.mover ? "mover" : "") + '" data-group="' + a.group + '" data-symbol="' + esc(a.symbol) + '" data-search="' + esc((a.symbol + " " + a.name + " " + a.issuer).toLowerCase()) +
+    const issuer = issuerForAsset(a);
+    const issuerHtml = issuer ? '<a href="/issuer/' + issuer.slug + '">' + esc(issuerLabel(issuer)) + "</a>" : esc(a.issuer);
+    const rowCite = citation({
+      figure: a.symbol + (m.zero ? " has no tokens in issue on Solana" : m.value == null ? " Solana value was not returned" : " " + fmtUsd(m.value, true) + " on Solana at the CoinGecko price"),
+      sources: ["CoinGecko", "Solana mainnet"],
+      when: fmtCiteWhen(desk.fetchedAt),
+      url: pageUrl("/asset/" + a.slug),
+    });
+    const changed = watchAlerts[a.slug]?.changed;
+    return '<tr class="' + (m.mover ? "mover " : "") + (changed ? "since-visit" : "") + '" data-group="' + a.group + '" data-symbol="' + esc(a.symbol) + '" data-search="' + esc((a.symbol + " " + a.name + " " + a.issuer).toLowerCase()) +
       '" data-value="' + (m.value == null ? "" : String(m.value)) + '" data-price="' + (r?.priceUsd == null ? "" : String(r.priceUsd)) + '" data-change="' + (m.change == null ? "" : String(m.change)) + '" data-gap="' + (m.poolGap == null ? "" : String(m.poolGap)) + '">' +
-      '<th scope="row"><a href="/asset/' + a.slug + '">' + esc(a.symbol) + "</a>" + badges + '<span class="sub">' + esc(a.name) + "<br>" + esc(a.issuer) + "</span></th>" +
+      '<th scope="row"><a href="/asset/' + a.slug + '">' + esc(a.symbol) + "</a>" + badges + '<span class="sub">' + esc(a.name) + "<br>" + issuerHtml + "</span>" + citeButton(rowCite) + watchButton(a.slug) +
+      (changed ? '<span class="sub">Changed since the last visit in this browser.</span>' : "") + "</th>" +
       "<td>" + esc(GROUP_LABEL[a.group] || a.group) + "</td>" +
       "<td>" + esc(m.zero ? "No supply on this mint" : fmtUnits(r?.supplyRaw ?? null, r?.decimals ?? null)) +
       '<span class="sub">' + esc(m.zero ? "No tokens in issue on Solana" : "At CoinGecko price " + fmtUsd(m.value, true)) + "</span></td>" +
@@ -354,8 +440,16 @@ function deskPage(desk, source) {
     (showHolders ? '<th scope="col">Largest accounts</th>' : "") + "</tr></thead><tbody>" + rows.join("") + "</tbody></table></div>";
   const chips = [["all", "All"], ["treasury", "Treasuries"], ["equity", "xStocks"], ["stablecoin", "Stablecoins"]].map(([id, label]) =>
     '<button type="button" data-group="' + id + '" aria-pressed="' + (filter.group === id ? "true" : "false") + '">' + label + "</button>").join("");
+  const brief = deskBrief(desk);
+  const summary = '<section class="summary" aria-labelledby="summary-title"><p class="kicker" id="summary-title">30-second summary</p><ul class="facts">' +
+    '<li><span>Tracked on Solana</span><strong>' + esc(brief.totalText) + '</strong><span>Derived. Supply times the CoinGecko price. ' + counted + ' assets.</span>' + citeButton(citation({ figure: brief.totalText + " tokenised assets tracked on Solana", sources: ["CoinGecko", "Solana mainnet"], when: brief.when, url: pageUrl("/") })) + "</li>" +
+    '<li><span>Largest share</span><strong>' + esc(brief.shareText) + '</strong><span>Share of this desk\'s derived total, not of a CoinGecko category cap.</span>' + citeButton(citation({ figure: "Largest category share on this desk: " + brief.shareText, sources: ["CoinGecko", "Solana mainnet"], when: brief.when, url: pageUrl("/") })) + "</li>" +
+    '<li><span>Biggest 24h move</span><strong>' + esc(brief.moverText) + '</strong><span>CoinGecko. A move of ' + MOVER_PCT + '% or more is marked on the table.</span>' + citeButton(citation({ figure: "Largest 24 hour move: " + brief.moverText, sources: ["CoinGecko"], when: brief.when, url: pageUrl("/") })) + "</li>" +
+    '<li><span>Data freshness</span><strong>' + esc(brief.when) + '</strong><span>UTC time of this read.</span>' + citeButton(citation({ figure: "Desk read at " + brief.when, sources: ["CoinGecko", "Solana mainnet", "GeckoTerminal"], when: brief.when, url: pageUrl("/") })) + "</li></ul>" +
+    '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
   const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Solana · Tokenisation</p><h1>Solana Tokenisation Desk</h1>' +
     '<p class="lede">What is on Solana, at the CoinGecko price, for tokenised treasuries, tokenised equities and stablecoins. Where a pool exists, the desk shows the gap. When a source is silent, the page says so.</p>' +
+    summary +
     '<ul class="facts">' +
     "<li><span>Solana supply at the CoinGecko price</span><strong>" + esc(counted ? fmtUsd(total, true) : NOT_RETURNED) + "</strong><span>" + esc(derivedNote) + "</span></li>" +
     "<li><span>CoinGecko category: Tokenized Treasuries</span><strong>" + esc(fmtUsd(treasuries?.marketCap, true)) + "</strong><span>Global category market cap, not a Solana supply.</span></li>" +
@@ -366,7 +460,7 @@ function deskPage(desk, source) {
     signalsPanel(desk) +
     '<div class="toolbar"><label>Search <input id="desk-search" type="search" autocomplete="off" placeholder="Symbol, name, issuer"></label><div class="segment" role="group" aria-label="Category">' + chips + '</div><button type="button" data-export="csv">Download CSV</button><button type="button" data-export="json">Download JSON</button></div>' +
     '<p id="section-blurb" class="quiet"></p><p id="filter-count" class="quiet"></p><p id="filter-empty" class="quiet" hidden>No asset on this desk matches that search.</p>' +
-    table + "</main>";
+    table + digestBlock() + "</main>";
   return main + colophon({ when: fmtWhen(desk.fetchedAt), slot: desk.slot, host: desk.rpcHost, via: source });
 }
 
@@ -496,7 +590,7 @@ function notePage(desk, source) {
   const rows = note.rows.map((r) => '<tr><th scope="row"><a href="/asset/' + r.slug + '">' + esc(r.symbol) + "</a></th><td>" + esc(r.change24h) + "</td><td>" + esc(r.change7d) + "</td><td>" + esc(r.gap) + "</td><td>" + esc(r.solanaValue) + "</td></tr>").join("");
   return '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Weekly note</p><h1>What the desk can say</h1><p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="meta">' + esc(note.when) + "</p>" +
     '<div class="prose">' + note.paragraphs.map((x) => "<p>" + esc(x) + "</p>").join("") + "</div>" +
-    '<div class="table-scroll"><table><caption class="sr">Figures used in the note</caption><thead><tr><th scope="col">Asset</th><th scope="col">24h</th><th scope="col">7d</th><th scope="col">Gap</th><th scope="col">Solana value</th></tr></thead><tbody>' + rows + "</tbody></table></div></main>" +
+    '<div class="table-scroll"><table><caption class="sr">Figures used in the note</caption><thead><tr><th scope="col">Asset</th><th scope="col">24h</th><th scope="col">7d</th><th scope="col">Gap</th><th scope="col">Solana value</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + digestBlock() + "</main>" +
     colophon({ when: note.when, slot: desk.slot, host: desk.rpcHost, via: source });
 }
 
@@ -535,12 +629,23 @@ function assetPage(asset, desk, source, points, days) {
       }).join("") + "</tbody></table></div>"
     : "";
   const toggles = [7, 30, 90].map((d) => '<button type="button" data-days="' + d + '" aria-pressed="' + (d === windowDays ? "true" : "false") + '">' + d + "d</button>").join("");
-  const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker"><a href="/">Desk</a> · ' + esc(asset.issuer) + "</p>" +
+  const issuer = issuerForAsset(asset);
+  const issuerLink = issuer ? '<a href="/issuer/' + issuer.slug + '">' + esc(issuerLabel(issuer)) + "</a>" : esc(asset.issuer);
+  const valueCite = citation({
+    figure: asset.symbol + (zero ? " has no tokens in issue on Solana" : value == null ? " Solana value was not returned" : " " + fmtUsd(value, true) + " on Solana at the CoinGecko price") + ". CoinGecko price " + fmtUsd(r?.priceUsd) + ".",
+    sources: ["CoinGecko", "Solana mainnet", r?.poolPriceUsd != null ? "GeckoTerminal" : ""].filter(Boolean),
+    when: fmtCiteWhen(desk.fetchedAt),
+    url: pageUrl("/asset/" + asset.slug),
+  });
+  const changed = watchAlerts[asset.slug]?.changed;
+  const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker"><a href="/">Desk</a> · ' + issuerLink + "</p>" +
     "<h1>" + esc(asset.symbol) + '<span class="name-sub">' + esc(asset.name) + "</span></h1>" +
+    (changed ? '<p class="since">Changed since the last visit in this browser.</p>' : "") +
     '<p class="lede">' + esc(asset.about) + "</p>" +
     '<p class="meta">Mint <code>' + asset.mint + "</code><br>Token program " + esc(programLabel(r?.programOwner ?? null)) + "<br>" +
     '<a href="https://www.coingecko.com/en/coins/' + asset.coinId + '">CoinGecko</a> · <a href="https://solscan.io/token/' + asset.mint + '">Solscan</a> · <a href="https://www.geckoterminal.com/solana/tokens/' + asset.mint + '">GeckoTerminal</a></p>' +
-    '<p class="meta"><a href="/asset/' + asset.slug + '">/asset/' + asset.slug + '</a> <button type="button" data-copy-link>Copy link</button></p><p id="copy-status" class="quiet" role="status"></p>' +
+    '<p class="meta"><a href="/asset/' + asset.slug + '">/asset/' + asset.slug + '</a> <button type="button" data-copy-link>Copy link</button> ' + citeButton(valueCite) + " " + watchButton(asset.slug) + "</p><p id=\"copy-status\" class=\"quiet\" role=\"status\"></p>" +
+    embedBox("/embed/asset/" + asset.slug, asset.symbol + " — Trust the Signal") +
     statsHtml + "<h2>CoinGecko price</h2>" +
     '<div class="segment" role="group" aria-label="Chart window">' + toggles + "</div>" +
     '<div id="chart-slot">' + (points ? chart(points, windowDays, spread) : '<p class="quiet">Reading the CoinGecko series.</p>') + "</div>" +
@@ -549,6 +654,60 @@ function assetPage(asset, desk, source, points, days) {
     (holders ? '<p class="quiet">' + (r?.holderCount == null ? "These are the largest token accounts returned for this mint." : "Non-zero token accounts are accounts whose balance is above zero. The count is not unique wallets.") + "</p>" : "") +
     "</main>";
   return main + colophon({ when: fmtWhen(desk.fetchedAt), slot: desk.slot, host: desk.rpcHost, via: source });
+}
+
+function issuerPage(issuer, desk, source) {
+  const label = issuerLabel(issuer);
+  const models = deskModels(desk).filter((m) => m.asset.issuer === issuer.issuer);
+  const all = deskModels(desk);
+  let total = 0;
+  let counted = 0;
+  let grand = 0;
+  for (const m of all) if (m.value != null) grand += m.value;
+  for (const m of models) if (m.value != null) {
+    total += m.value;
+    counted += 1;
+  }
+  const share = counted && grand > 0 ? total / grand : null;
+  const when = fmtCiteWhen(desk.fetchedAt);
+  const cite = citation({
+    figure: label + " " + (counted ? fmtUsd(total, true) : "value not returned") + " on Solana at the CoinGecko price",
+    sources: ["CoinGecko", "Solana mainnet"],
+    when,
+    url: pageUrl("/issuer/" + issuer.slug),
+  });
+  const bars = models.map((m) => {
+    const width = m.value != null && total > 0 ? Math.max(0, Math.min(100, (m.value / total) * 100)) : 0;
+    return "<li><span><a href=\"/asset/" + m.asset.slug + "\">" + esc(m.asset.symbol) + "</a> " + watchButton(m.asset.slug) + "</span><strong>" + esc(m.value == null ? (m.zero ? "No supply on this mint" : NOT_RETURNED) : fmtUsd(m.value, true)) + "</strong>" +
+      '<span class="bar" role="img" aria-label="' + esc(m.asset.symbol + " share of this issuer") + '"><span style="width:' + width.toFixed(1) + '%"></span></span></li>';
+  }).join("");
+  return '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker"><a href="/">Desk</a> · Issuer</p><h1>' + esc(label) + "</h1>" +
+    '<p class="lede">' + esc(issuer.about) + "</p>" +
+    '<ul class="facts one"><li><span>On Solana, at the CoinGecko price</span><strong>' + esc(counted ? fmtUsd(total, true) : NOT_RETURNED) + "</strong><span>" +
+    esc(counted + " of " + models.length + " assets priced. Share of this desk: " + (share == null ? NOT_RETURNED : fmtShare(share)) + ". Derived, not a CoinGecko market cap.") + "</span>" + citeButton(cite) + "</li></ul>" +
+    '<p class="meta"><button type="button" data-copy-link data-copy-path="/issuer/' + issuer.slug + '">Copy link</button></p><p id="copy-status" class="quiet" role="status"></p>' +
+    '<h2>Mints</h2><ul class="cats issuer-mints">' + bars + '</ul><p class="quiet">Each bar is that mint\'s share of this issuer\'s derived Solana value. The price chart is on the asset page.</p>' +
+    digestBlock() + "</main>" + colophon({ when: fmtWhen(desk.fetchedAt), slot: desk.slot, host: desk.rpcHost, via: source });
+}
+
+function embedDeskPage(desk) {
+  const brief = deskBrief(desk);
+  return '<main class="wrap embed-card" id="content"><p class="kicker">30-second summary · auto-generated</p><h1>Solana Tokenisation Desk</h1><p class="reading">' + esc(brief.reading) + "</p>" +
+    "<ul class=\"facts\"><li><span>Tracked on Solana</span><strong>" + esc(brief.totalText) + "</strong></li><li><span>Largest share</span><strong>" + esc(brief.shareText) + "</strong></li><li><span>Biggest 24h move</span><strong>" + esc(brief.moverText) + "</strong></li><li><span>Read</span><strong>" + esc(brief.when) + "</strong></li></ul>" +
+    citeButton(citation({ figure: brief.totalText + " tokenised assets tracked on Solana", sources: ["CoinGecko", "Solana mainnet"], when: brief.when, url: pageUrl("/") })) +
+    '<p class="meta"><a href="/">Open the full desk</a> · <a href="https://www.trustthesignal.media/newsletter">The Signal Dispatch</a></p></main>';
+}
+
+function embedAssetPage(asset, desk) {
+  const r = readFor(desk, asset);
+  const zero = zeroSupply(r?.supplyRaw);
+  const value = zero ? null : valueAt(r?.supplyRaw ?? null, r?.decimals ?? null, r?.priceUsd ?? null);
+  const when = fmtCiteWhen(desk.fetchedAt);
+  const figure = asset.symbol + (zero ? " has no tokens in issue on Solana" : value == null ? " Solana value was not returned" : " " + fmtUsd(value, true) + " on Solana at the CoinGecko price");
+  return '<main class="wrap embed-card" id="content"><p class="kicker">' + esc(issuerLabel(issuerForAsset(asset)) || asset.issuer) + "</p><h1>" + esc(asset.symbol) + "</h1>" +
+    '<p class="lede">' + esc(figure) + ". CoinGecko price " + esc(fmtUsd(r?.priceUsd)) + ".</p>" +
+    citeButton(citation({ figure, sources: ["CoinGecko", "Solana mainnet"], when, url: pageUrl("/asset/" + asset.slug) })) +
+    '<p class="meta"><a href="/asset/' + asset.slug + '">Open ' + esc(asset.symbol) + " on the desk</a></p></main>";
 }
 
 function loadingMain(kickerHtml, title, error) {
@@ -570,9 +729,11 @@ function mount(html) {
 async function start() {
   const body = document.body;
   const page = body.dataset.page;
-  if (page !== "desk" && page !== "note" && page !== "asset") return;
-  const asset = page === "asset" ? ASSETS.find((a) => a.slug === body.dataset.slug) : null;
-  if (page === "asset" && !asset) return;
+  if (page !== "desk" && page !== "note" && page !== "asset" && page !== "issuer" && page !== "embed-desk" && page !== "embed-asset") return;
+  const asset = page === "asset" || page === "embed-asset" ? ASSETS.find((a) => a.slug === body.dataset.slug) : null;
+  const issuerRow = page === "issuer" ? issuerBySlug(body.dataset.slug) : null;
+  if ((page === "asset" || page === "embed-asset") && !asset) return;
+  if (page === "issuer" && !issuerRow) return;
 
   let current = null;
   let points = null;
@@ -583,6 +744,9 @@ async function start() {
         mount(deskPage(current.desk, current.source));
         applyFilter();
       } else if (page === "note") mount(notePage(current.desk, current.source));
+      else if (page === "issuer" && issuerRow) mount(issuerPage(issuerRow, current.desk, current.source));
+      else if (page === "embed-desk") mount(embedDeskPage(current.desk));
+      else if (page === "embed-asset" && asset) mount(embedAssetPage(asset, current.desk));
       else mount(assetPage(asset, current.desk, current.source, points, chartDays));
     } catch (err) {
       console.error(err);
@@ -640,8 +804,43 @@ async function start() {
       }
       return;
     }
-    if (e.target.closest("[data-copy-link]")) {
-      const url = location.origin + "/asset/" + (asset ? asset.slug : "");
+    const citeBtn = e.target.closest("[data-cite]");
+    if (citeBtn) {
+      const text = citeBtn.dataset.cite || "";
+      const status = citeBtn.nextElementSibling;
+      try {
+        await navigator.clipboard.writeText(text);
+        if (status) status.textContent = "Citation copied.";
+      } catch {
+        if (status) status.textContent = text;
+      }
+      return;
+    }
+    const watchBtn = e.target.closest("[data-watch]");
+    if (watchBtn && current) {
+      toggleWatch(watchBtn.dataset.watch, current.desk);
+      render();
+      return;
+    }
+    const embedBtn = e.target.closest("[data-embed]");
+    if (embedBtn) {
+      const code = '<iframe src="' + pageUrl(embedBtn.dataset.embed) + '" title="' + (embedBtn.dataset.embedTitle || "Trust the Signal") + '" width="640" height="420" style="border:1px solid #d9d3c7"></iframe>';
+      const slot = document.getElementById("embed-code");
+      if (slot) {
+        slot.hidden = false;
+        slot.textContent = code;
+      }
+      try {
+        await navigator.clipboard.writeText(code);
+        if (slot) slot.insertAdjacentHTML("afterend", "");
+      } catch {
+        if (slot) slot.hidden = false;
+      }
+      return;
+    }
+    const copy = e.target.closest("[data-copy-link]");
+    if (copy) {
+      const url = pageUrl(copy.dataset.copyPath || ("/asset/" + (asset ? asset.slug : "")));
       const status = document.getElementById("copy-status");
       try {
         await navigator.clipboard.writeText(url);
@@ -658,7 +857,7 @@ async function start() {
     applyFilter();
   });
 
-  if (asset) {
+  if (page === "asset" && asset) {
     getChart(asset.coinId, chartDays)
       .then((p) => { points = p; })
       .catch(() => { points = []; })
@@ -666,7 +865,9 @@ async function start() {
   }
 
   const noteSupply = (desk) => {
-    if (supplyNoted || !hasFigures(desk)) return;
+    if (!hasFigures(desk)) return;
+    noteWatch(desk);
+    if (supplyNoted) return;
     supplyNoted = true;
     supplyNote = recallSupply(desk);
   };
@@ -684,9 +885,11 @@ async function start() {
     render();
   } catch (err) {
     const msg = err instanceof Error ? err.message : "The desk could not be read.";
-    if (page === "desk") mount(loadingMain("Solana · Tokenisation", "Solana Tokenisation Desk", msg));
+    if (page === "desk" || page === "embed-desk") mount(loadingMain("Solana · Tokenisation", "Solana Tokenisation Desk", msg));
     else if (page === "note") mount(loadingMain("Weekly note", "What the desk can say", msg));
-    else mount(loadingMain('<a href="/">Desk</a> · ' + esc(asset.issuer), asset.symbol, msg));
+    else if (page === "issuer" && issuerRow) mount(loadingMain("Issuer", issuerLabel(issuerRow), msg));
+    else if (asset) mount(loadingMain('<a href="/">Desk</a> · ' + esc(asset.issuer), asset.symbol, msg));
+    else mount(loadingMain("Desk", "This read did not finish.", msg));
   }
 }
 

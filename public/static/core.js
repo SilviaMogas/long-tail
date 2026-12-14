@@ -75,6 +75,114 @@ export const ASSETS = [
 // CoinGecko categories used for context on the desk and in the weekly note.
 export const CATEGORY_IDS = ["tokenized-treasuries", "tokenized-stock", "xstocks-ecosystem", "stablecoins"];
 
+// Issuers already on the asset list. `with` is the partner named beside them
+// (Securitize for BUIDL, xStocks for Backed, Paxos for PYUSD). Grouping uses `issuer`.
+export const ISSUERS = [
+  { slug: "blackrock", name: "BlackRock", with: "Securitize", issuer: "BlackRock", about: "BUIDL on this desk is the mint BlackRock publishes for Solana. Securitize is the tokenization partner named for that fund. This page adds up only the mints listed here." },
+  { slug: "ondo", name: "Ondo", with: "", issuer: "Ondo", about: "USDY and OUSG are the Ondo mints on this desk. USDY is not scored as a one-dollar peg. OUSG stays on the list when the Solana mint has no tokens in issue." },
+  { slug: "backed", name: "Backed", with: "xStocks", issuer: "Backed", about: "These are Backed's xStocks on Solana. The pool gap compares two token prices. It is not a print from an equity exchange." },
+  { slug: "circle", name: "Circle", with: "", issuer: "Circle", about: "USDC is Circle's dollar token on Solana. The peg gap is the CoinGecko price against one dollar. It is not a statement about reserves." },
+  { slug: "tether", name: "Tether", with: "", issuer: "Tether", about: "USDT is Tether's dollar token on Solana, read against a one-dollar reference. A holder figure, when it is present, is the largest accounts, not a full census." },
+  { slug: "paypal", name: "PayPal", with: "Paxos", issuer: "PayPal", about: "PYUSD on this desk is PayPal USD. Paxos is the issuer named for that token. The peg gap uses the CoinGecko price against one dollar." },
+];
+
+export function issuerBySlug(slug) {
+  return ISSUERS.find((i) => i.slug === slug) || null;
+}
+
+export function issuerForAsset(asset) {
+  return ISSUERS.find((i) => i.issuer === asset.issuer) || null;
+}
+
+export function issuerLabel(row) {
+  if (!row) return "";
+  return row.with ? row.name + " / " + row.with : row.name;
+}
+
+export function assetsForIssuer(row) {
+  return ASSETS.filter((a) => a.issuer === row.issuer);
+}
+
+/** Compact UTC stamp for a citation, e.g. "14 Dec 2026 18:40 UTC". */
+export function fmtCiteWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return NOT_RETURNED;
+  const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d).replace(/,/g, "");
+  const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" }).format(d);
+  return date + " " + time + " UTC";
+}
+
+/** Ready-to-paste citation. Sources are named, and the line is not a recommendation. */
+export function citation({ figure, sources, when, url }) {
+  const src = (sources || []).filter(Boolean).join(" & ");
+  return figure + " — Trust the Signal Solana Tokenisation Desk, data " + src + ", " + when + ", " + url;
+}
+
+/**
+ * Four figures for the 30-second summary, plus one plain reading.
+ * Derived value is supply times the CoinGecko price. Missing inputs stay out of the total.
+ */
+export function deskBrief(desk) {
+  const assets = Array.isArray(desk?.assets) ? desk.assets : [];
+  const bySlug = new Map(assets.map((r) => [r.slug, r]));
+  let total = 0;
+  let counted = 0;
+  const byGroup = { treasury: 0, equity: 0, stablecoin: 0 };
+  const groupCount = { treasury: 0, equity: 0, stablecoin: 0 };
+  let mover = null;
+  for (const a of ASSETS) {
+    const r = bySlug.get(a.slug);
+    if (hasSupply(r?.supplyRaw)) {
+      const v = valueAt(r.supplyRaw, r.decimals, r.priceUsd);
+      if (v != null) {
+        total += v;
+        counted += 1;
+        byGroup[a.group] += v;
+        groupCount[a.group] += 1;
+      }
+    }
+    if (r?.change24h != null && (mover == null || Math.abs(r.change24h) > Math.abs(mover.change))) mover = { symbol: a.symbol, change: r.change24h };
+  }
+  const groups = [
+    { id: "treasury", label: "Treasuries" },
+    { id: "equity", label: "xStocks" },
+    { id: "stablecoin", label: "Stablecoins" },
+  ];
+  let top = null;
+  for (const g of groups) {
+    if (!groupCount[g.id]) continue;
+    const share = total > 0 ? byGroup[g.id] / total : null;
+    if (share != null && (top == null || share > top.share)) top = { label: g.label, share, value: byGroup[g.id] };
+  }
+  const when = fmtCiteWhen(desk?.fetchedAt);
+  const totalText = counted ? fmtUsd(total, true) : NOT_RETURNED;
+  const shareText = top ? top.label + " " + fmtShare(top.share) : NOT_RETURNED;
+  const moverText = mover ? mover.symbol + " " + fmtPct(mover.change) : NOT_RETURNED;
+  let reading;
+  if (!counted && !mover) reading = "This read did not return a derived Solana value or a 24 hour move. Nothing has been filled in. This is not a recommendation.";
+  else if (!counted) reading = "CoinGecko reported a 24 hour move, and the chain did not return a supply that could be priced, so there is no Solana total on this read. This is not a recommendation.";
+  else reading = "The derived value of tokens in issue on Solana, at the CoinGecko price, was " + totalText + " across " + counted + " assets" + (top ? ", with " + top.label.toLowerCase() + " the largest share at " + fmtShare(top.share) : "") + (mover ? ". The largest 24 hour move was " + mover.symbol + " at " + fmtPct(mover.change) + ", as CoinGecko reported it" : "") + ". This is not a recommendation.";
+  return { total, counted, totalText, top, shareText, mover, moverText, when, reading, fetchedAt: desk?.fetchedAt || null };
+}
+
+function xmlEscape(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+}
+
+/** Atom feed of the weekly note and the notable lines from one read. */
+export function atomFeed(desk, origin) {
+  const base = origin || "";
+  const brief = deskBrief(desk);
+  const updated = desk?.fetchedAt && !Number.isNaN(new Date(desk.fetchedAt).getTime()) ? new Date(desk.fetchedAt).toISOString() : new Date().toISOString();
+  const items = [
+    { id: base + "/note#" + updated, title: "Weekly note — what the desk can say", href: base + "/note", summary: brief.reading },
+    { id: base + "/#" + updated + "-total", title: "Derived Solana value on this desk", href: base + "/", summary: brief.totalText + " tokenised assets tracked on Solana, derived from supply times the CoinGecko price. " + brief.reading },
+  ];
+  if (brief.mover) items.push({ id: base + "/#" + updated + "-mover", title: "Largest 24 hour move: " + brief.mover.symbol, href: base + "/", summary: brief.mover.symbol + " moved " + fmtPct(brief.mover.change) + " in 24 hours, as CoinGecko reported it. Auto-generated. Not a recommendation." });
+  const body = items.map((item) => "  <entry>\n    <title>" + xmlEscape(item.title) + "</title>\n    <link href=\"" + xmlEscape(item.href) + "\"/>\n    <id>" + xmlEscape(item.id) + "</id>\n    <updated>" + xmlEscape(updated) + "</updated>\n    <summary>" + xmlEscape(item.summary) + "</summary>\n  </entry>").join("\n");
+  return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\">\n  <title>Trust the Signal — Solana Tokenisation Desk</title>\n  <subtitle>Auto-generated from the public read. Not a recommendation.</subtitle>\n  <link href=\"" + xmlEscape(base + "/feed.xml") + "\" rel=\"self\"/>\n  <link href=\"" + xmlEscape(base + "/") + "\"/>\n  <updated>" + xmlEscape(updated) + "</updated>\n  <id>" + xmlEscape(base + "/feed.xml") + "</id>\n" + body + "\n</feed>\n";
+}
+
 // ---------------------------------------------------------------- formatting
 
 export function isNum(a) {
