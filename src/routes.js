@@ -161,7 +161,7 @@ export async function handleRequest(request, env) {
       const desk = await cached(key, 90000, () => readDesk(cfg));
       return json(desk);
     }
-    const poolsMatch = path.match(/^\/api\/pools\/([a-z0-9-]+)$/);
+    const poolsMatch = /^\/api\/pools\/([a-z0-9-]+)$/.exec(path);
     if (poolsMatch) {
       const poolAsset = ASSETS.find((a) => a.slug === poolsMatch[1]);
       if (!poolAsset) return json({ error: "Not an asset on this desk." }, 404);

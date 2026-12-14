@@ -348,13 +348,15 @@ export function exitRows(desk) {
     const r = bySlug.get(a.slug);
     const value = hasSupply(r?.supplyRaw) ? valueAt(r.supplyRaw, r.decimals, r.priceUsd) : null;
     const noPool = r?.poolStatus === "none";
-    const reserve = noPool ? 0 : isNum(r?.poolReserveUsd) ? r.poolReserveUsd : null;
+    let reserve = isNum(r?.poolReserveUsd) ? r.poolReserveUsd : null;
+    if (noPool) reserve = 0;
+    const volume = !noPool && isNum(r?.poolVolume24hUsd) ? r.poolVolume24hUsd : null;
     const cover = value != null && reserve != null ? poolCover(reserve, value) : null;
     const cap = isNum(r?.globalMarketCap) && r.globalMarketCap > 0 ? r.globalMarketCap : null;
     return {
       asset: a, value, reserve, cover, noPool,
       zero: zeroSupply(r?.supplyRaw),
-      volume: noPool ? null : isNum(r?.poolVolume24hUsd) ? r.poolVolume24hUsd : null,
+      volume,
       turnover: noPool ? null : poolTurnover(r?.poolVolume24hUsd, r?.poolReserveUsd),
       // Derived Solana value against CoinGecko's market cap. Above 1 the two are not the same measure.
       capRatio: value != null && cap != null ? value / cap : null,
@@ -380,7 +382,7 @@ export function exitBrief(desk) {
   const pooled = ranked.filter((x) => !x.noPool);
   const noPool = ranked.filter((x) => x.noPool);
   const thinnest = pooled[0] || null;
-  const deepest = pooled.length ? pooled[pooled.length - 1] : null;
+  const deepest = pooled.at(-1) ?? null;
   const noPoolValue = noPool.reduce((s, x) => s + x.value, 0);
   const equity = groups.find((g) => g.id === "equity");
   const when = fmtCiteWhen(desk?.fetchedAt);
