@@ -1,6 +1,6 @@
 // Offline checks of the asset list and the derived-figure maths. Run: npm test
 import assert from "node:assert/strict";
-import { ASSETS, SECTIONS, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone } from "../public/static/core.js";
+import { ASSETS, SECTIONS, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays } from "../public/static/core.js";
 
 assert.equal(ASSETS.length, 13, "13 assets on the desk");
 assert.equal(new Set(ASSETS.map((a) => a.mint)).size, 13, "mints are unique");
@@ -22,4 +22,9 @@ assert.match(fmtUsd(1), /1\.0000$/);
 assert.equal(fmtUsd(2.5e9, true), "US$2.50bn");
 assert.equal(fmtPct(-1.234), "-1.23%");
 assert.equal(tone(0.01), "flat");
+assert.equal(normalizeChartDays(7), 7);
+assert.equal(normalizeChartDays("30"), 30);
+assert.equal(normalizeChartDays(90), 90);
+assert.equal(normalizeChartDays(14), 7);
+assert.equal(normalizeChartDays("nope"), 7);
 console.log("unit: all checks passed");

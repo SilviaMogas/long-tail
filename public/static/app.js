@@ -1,18 +1,30 @@
 // Solana Tokenisation Desk: browser renderer.
 // Reads CoinGecko, GeckoTerminal and Solana from the visitor's browser (see /method for why),
-// falls back to /api/desk on the Worker, and renders the desk, the weekly note or an asset page.
+// falls back to /api/desk, and renders the desk, the weekly note or an asset page.
 import {
   ASSETS, SECTIONS, NOT_RETURNED, browserConfig, readDesk, readChart, hasFigures, hasSupply, zeroSupply,
   fmtWhen, fmtDay, fmtUsd, fmtUnits, fmtPct, fmtBp, fmtShare, fmtCount, toUnits, valueAt, gapBp, topShare, tone, programLabel,
+  normalizeChartDays,
 } from "./core.js";
 
 const READ_KEY = "tts-desk-read-v3";
+const SUPPLY_KEY = "tts-supply-v1";
 const READ_TTL = 480000; // about eight minutes
 const CHART_TTL = 900000;
+const MOVER_PCT = 3;
+const SPREAD_BP = 25;
+const GROUP_LABEL = { treasury: "Treasuries", equity: "xStocks", stablecoin: "Stablecoins" };
+const CATEGORY_FOR = { treasury: "tokenized-treasuries", equity: "xstocks-ecosystem", stablecoin: "stablecoins" };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const shortAddr = (a) => (a.length <= 12 ? a : a.slice(0, 4) + "..." + a.slice(-4));
 const LOADING_LEDE = "Reading CoinGecko and Solana in this browser. Figures appear when a source answers. Nothing is filled in ahead of that.";
+
+let filter = { group: "all", q: "", sort: "symbol", dir: "asc" };
+let lastRows = [];
+let chartDays = 7;
+let supplyNote = { at: null, changes: [] };
+let supplyNoted = false;
 
 // ---------------------------------------------------------------- read with tab cache
 
@@ -49,7 +61,6 @@ async function getDesk(onFirstPass) {
     saveCached(read);
     return read;
   }
-  // The browser read returned no prices and no supplies: ask the Worker.
   try {
     const res = await fetch("/api/desk", { cache: "no-store" });
     if (!res.ok) throw new Error("The server read returned " + res.status + ".");
@@ -63,8 +74,9 @@ async function getDesk(onFirstPass) {
   }
 }
 
-async function getChart(coinId) {
-  const key = "tts-chart-" + coinId;
+async function getChart(coinId, days) {
+  const windowDays = normalizeChartDays(days);
+  const key = "tts-chart-v2-" + coinId + "-" + windowDays;
   try {
     const raw = sessionStorage.getItem(key);
     if (raw) {
@@ -74,14 +86,15 @@ async function getChart(coinId) {
   } catch {}
   let points = [];
   try {
-    points = await readChart(coinId, browserConfig());
+    points = await readChart(coinId, browserConfig(), windowDays);
   } catch {
     points = [];
   }
   if (points.length < 2) {
     try {
-      const res = await fetch("/api/chart/" + encodeURIComponent(coinId), { cache: "no-store" });
+      const res = await fetch("/api/chart/" + encodeURIComponent(coinId) + "?days=" + windowDays, { cache: "no-store" });
       if (res.ok) points = await res.json();
+      if (!Array.isArray(points)) points = [];
     } catch {
       points = [];
     }
@@ -94,28 +107,52 @@ async function getChart(coinId) {
   return points;
 }
 
+function recallSupply(desk) {
+  let previous = null;
+  try {
+    previous = JSON.parse(localStorage.getItem(SUPPLY_KEY) || "null");
+  } catch {}
+  const supplies = {};
+  const changes = [];
+  for (const a of ASSETS) {
+    const r = readFor(desk, a);
+    const raw = r?.supplyRaw && /^\d+$/.test(r.supplyRaw) ? r.supplyRaw : null;
+    supplies[a.slug] = raw;
+    const before = previous?.supplies?.[a.slug];
+    if (previous && before && raw && before !== raw) {
+      changes.push({ symbol: a.symbol, from: fmtUnits(before, r?.decimals ?? null), to: fmtUnits(raw, r?.decimals ?? null) });
+    }
+  }
+  try {
+    localStorage.setItem(SUPPLY_KEY, JSON.stringify({ savedAt: new Date().toISOString(), supplies }));
+  } catch {}
+  return { at: previous?.savedAt || null, changes };
+}
+
 // ---------------------------------------------------------------- shared pieces
 
 function colophon({ when, slot, host, via }) {
   const readLine = when
     ? "<p>Read at " + esc(when) + (slot ? ". Slot " + new Intl.NumberFormat("en-GB").format(slot) : "") + "." +
-      (via === "browser" ? " Taken in this browser, not from the worker address." : "") +
+      (via === "browser" ? " Taken in this browser, not from the server address." : "") +
       (via === "server" ? " Taken by the server, after the browser read did not return figures." : "") + "</p>"
     : "";
   return '<footer class="colophon"><div><p>Market figures from the <a href="https://www.coingecko.com/" rel="noopener noreferrer">CoinGecko API</a>. ' +
     'Solana pool prices from <a href="https://www.geckoterminal.com/" rel="noopener noreferrer">GeckoTerminal</a>, CoinGecko\'s public on-chain API. ' +
     "Supply and token accounts from Solana mainnet" + (host ? " via " + esc(host) : "") + ".</p>" + readLine + "</div>" +
     "<p>A derived figure is labelled as derived. This desk is a research view. It is not an offer, a solicitation or a trading venue.</p>" +
-    "<p>Built in December 2026 as new work for the Long Tail hackathon, Analytics, Data and Media.</p></footer>";
+    '<p><a href="https://www.trustthesignal.media/">Trust the Signal</a>, published from New York. Built in December 2026 as new work for the Long Tail hackathon, Analytics, Data and Media.</p></footer>';
 }
 
-function chart(points) {
-  if (points.length < 2) return '<p class="quiet">CoinGecko did not return a seven-day series on this read.</p>';
+function chart(points, days, spread) {
+  const windowDays = normalizeChartDays(days);
+  const extra = spread ? '<p class="quiet">' + esc(spread) + "</p>" : "";
+  if (!points || points.length < 2) return '<p class="quiet">CoinGecko did not return a ' + windowDays + "-day series on this read.</p>" + extra;
   const prices = points.map((p) => p.price);
   let lo = Math.min(...prices);
   let hi = Math.max(...prices);
   const mid = (lo + hi) / 2;
-  const minSpan = Math.max(0.004 * Math.abs(mid), 2e-4); // keep a flat stablecoin line from looking volatile
+  const minSpan = Math.max(0.004 * Math.abs(mid), 2e-4);
   if (hi - lo < minSpan) {
     lo = mid - minSpan / 2;
     hi = mid + minSpan / 2;
@@ -125,61 +162,145 @@ function chart(points) {
     .join(" ");
   const first = points[0];
   const last = points[points.length - 1];
-  return '<figure class="chart"><svg viewBox="0 0 720 220" role="img" aria-label="Seven-day CoinGecko price"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg>' +
-    "<figcaption><span>" + esc(fmtDay(first.t)) + " " + esc(fmtUsd(first.price)) + "</span><span>" + esc(fmtDay(last.t)) + " " + esc(fmtUsd(last.price)) + "</span></figcaption></figure>";
+  return '<figure class="chart"><svg viewBox="0 0 720 220" role="img" aria-label="' + windowDays + '-day CoinGecko price"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg>' +
+    "<figcaption><span>" + esc(fmtDay(first.t)) + " " + esc(fmtUsd(first.price)) + "</span><span>" + esc(fmtDay(last.t)) + " " + esc(fmtUsd(last.price)) + "</span></figcaption></figure>" + extra;
 }
 
-function assetTable(assets, reads, showHolders) {
-  const rows = assets.map((a) => {
-    const r = reads.find((x) => x.slug === a.slug);
-    const change = r?.change24h ?? null;
-    const poolGap = gapBp(r?.poolPriceUsd ?? null, r?.priceUsd ?? null);
-    const pegGap = a.usdPeg == null ? null : gapBp(r?.priceUsd ?? null, a.usdPeg);
-    const share = topShare(r?.largest?.map((x) => x.amountRaw) ?? [], r?.supplyRaw ?? null);
-    const positive = hasSupply(r?.supplyRaw);
-    const zero = zeroSupply(r?.supplyRaw);
-    const value = positive ? valueAt(r?.supplyRaw ?? null, r?.decimals ?? null, r?.priceUsd ?? null) : null;
-    const noPool = r?.poolStatus === "none";
-    const gapTone = poolGap ?? (noPool ? null : pegGap);
-    const gapText = poolGap != null ? fmtBp(poolGap) : noPool && pegGap != null ? fmtBp(pegGap) + " vs $1" : noPool ? "No Solana pool" : pegGap != null ? fmtBp(pegGap) + " vs $1" : NOT_RETURNED;
-    const gapSub = poolGap != null ? "Pool vs CoinGecko" : noPool && pegGap != null ? "No Solana pool. CoinGecko vs $1" : noPool ? "GeckoTerminal has no pool" : a.usdPeg != null ? "CoinGecko vs peg" : "Pool price not returned";
-    const holders = showHolders
-      ? '<td>' + esc(fmtShare(share)) + '<span class="sub">' +
-        esc(r?.holderCount != null ? fmtCount(r.holderCount) + " non-zero accounts" : r?.largest?.length ? r.largest.length + " largest accounts" : "Not on this read") + "</span></td>"
-      : "";
-    return '<tr><th scope="row"><a href="/asset/' + a.slug + '">' + esc(a.symbol) + '</a><span class="sub">' + esc(a.name) + "<br>" + esc(a.issuer) + "</span></th>" +
-      "<td>" + esc(zero ? "No supply on this mint" : fmtUnits(r?.supplyRaw ?? null, r?.decimals ?? null)) +
-      '<span class="sub">' + esc(zero ? "No tokens in issue on Solana" : "At CoinGecko price " + fmtUsd(value, true)) + "</span></td>" +
-      "<td>" + esc(fmtUsd(r?.priceUsd)) + '<span class="sub">Global cap ' + esc(fmtUsd(r?.globalMarketCap, true)) + "</span></td>" +
-      '<td class="' + tone(change) + '">' + esc(fmtPct(change)) + "</td>" +
-      '<td class="' + tone(gapTone) + '">' + esc(gapText) + '<span class="sub">' + esc(gapSub) + "</span></td>" + holders + "</tr>";
-  });
-  return '<div class="table-scroll"><table><caption class="sr">Assets in this section</caption><thead><tr>' +
-    '<th scope="col">Asset</th><th scope="col">Solana supply</th><th scope="col">CoinGecko</th><th scope="col">24h</th><th scope="col">Pool gap</th>' +
-    (showHolders ? '<th scope="col">Largest accounts</th>' : "") + "</tr></thead><tbody>" + rows.join("") + "</tbody></table></div>";
+function spreadSentence(asset, r) {
+  const poolGap = gapBp(r?.poolPriceUsd ?? null, r?.priceUsd ?? null);
+  if (r?.poolStatus === "none") return "GeckoTerminal listed the token and no Solana pool price. The line is the CoinGecko series only.";
+  if (poolGap == null || r?.poolPriceUsd == null) return "The line is the CoinGecko series. A Solana pool price was not returned, so there is no spread on this read.";
+  return "Latest Solana pool " + fmtUsd(r.poolPriceUsd) + " against CoinGecko " + fmtUsd(r.priceUsd) + ", a spread of " + fmtBp(poolGap) + ". The line is CoinGecko, not the pool.";
 }
 
 const readFor = (desk, asset) => desk.assets.find((r) => r.slug === asset.slug);
 
+function modelRow(asset, r) {
+  const change = r?.change24h ?? null;
+  const poolGap = gapBp(r?.poolPriceUsd ?? null, r?.priceUsd ?? null);
+  const pegGap = asset.usdPeg == null ? null : gapBp(r?.priceUsd ?? null, asset.usdPeg);
+  const positive = hasSupply(r?.supplyRaw);
+  const zero = zeroSupply(r?.supplyRaw);
+  const value = positive ? valueAt(r?.supplyRaw ?? null, r?.decimals ?? null, r?.priceUsd ?? null) : null;
+  const noPool = r?.poolStatus === "none";
+  let badge = "";
+  if (poolGap != null && poolGap >= SPREAD_BP) badge = "Premium";
+  else if (poolGap != null && poolGap <= -SPREAD_BP) badge = "Discount";
+  else if (noPool) badge = "No Solana pool";
+  return {
+    asset, r, change, poolGap, pegGap, value, zero, positive, noPool, badge,
+    mover: change != null && Math.abs(change) >= MOVER_PCT,
+    share: topShare(r?.largest?.map((x) => x.amountRaw) ?? [], r?.supplyRaw ?? null),
+  };
+}
+
+function deskModels(desk) {
+  return ASSETS.map((a) => modelRow(a, readFor(desk, a)));
+}
+
+function csvCell(value) {
+  const s = value == null ? "" : String(value);
+  return /[",\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+}
+
+function visibleRows() {
+  const q = filter.q.trim().toLowerCase();
+  return lastRows.filter((row) => {
+    const groupOk = filter.group === "all" || row.group === filter.group;
+    const text = (row.symbol + " " + row.name + " " + row.issuer + " " + row.mint).toLowerCase();
+    return groupOk && (!q || text.includes(q));
+  });
+}
+
+function download(filename, text, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+const EXPORT_KEYS = ["symbol", "name", "category", "issuer", "mint", "priceUsd", "change24hPct", "change7dPct", "supplyRaw", "solanaValueUsd", "poolPriceUsd", "poolGapBp", "pegGapBp", "poolStatus", "badge"];
+
 // ---------------------------------------------------------------- pages
 
+function categoryOverview(desk, models) {
+  const totals = SECTIONS.map((s) => {
+    const rows = models.filter((m) => m.asset.group === s.id && m.value != null);
+    const value = rows.reduce((sum, m) => sum + m.value, 0);
+    return { section: s, value: rows.length ? value : null, count: rows.length };
+  });
+  const grand = totals.reduce((sum, t) => sum + (t.value || 0), 0);
+  const cards = totals.map((t) => {
+    const share = t.value != null && grand > 0 ? t.value / grand : null;
+    const cap = desk.categories.find((c) => c.id === CATEGORY_FOR[t.section.id])?.marketCap ?? null;
+    let compare = "";
+    if (t.value != null && cap) {
+      const ratio = t.value / cap;
+      compare = ratio >= 0 && ratio <= 1
+        ? " Set against CoinGecko's global " + fmtUsd(cap, true) + " category cap, that Solana value is " + fmtShare(ratio) + ". The cap is not a Solana supply."
+        : " CoinGecko's global category cap is " + fmtUsd(cap, true) + ". It is a different measure, so no share of it is shown.";
+    }
+    const width = share == null ? 0 : Math.max(0, Math.min(100, share * 100));
+    return "<li><p class=\"kicker\">" + esc(t.section.numeral + " · " + t.section.title) + "</p><strong>" + esc(t.value == null ? NOT_RETURNED : fmtUsd(t.value, true)) + "</strong><span class=\"sub\">" +
+      esc(t.count ? t.count + " with both a supply and a price. Share of this desk's derived total: " + (share == null ? NOT_RETURNED : fmtShare(share)) + "." + compare : "No derived Solana value on this read.") +
+      '</span><span class="bar" role="img" aria-label="' + esc(share == null ? "Share not returned" : fmtShare(share) + " of the derived Solana total") + '"><span style="width:' + width.toFixed(1) + '%"></span></span></li>';
+  });
+  return '<section aria-labelledby="cats-title"><h2 id="cats-title">By category</h2><p class="quiet">Each bar is that section\'s share of the derived Solana total on this desk. It is supply times the CoinGecko price. It is not a CoinGecko market cap.</p><ul class="cats">' + cards.join("") + "</ul></section>";
+}
+
+function signalsPanel(desk) {
+  const moves = ASSETS.flatMap((a) => {
+    const r = readFor(desk, a);
+    return r?.change24h == null ? [] : [{ symbol: a.symbol, change: r.change24h }];
+  }).sort((x, y) => Math.abs(y.change) - Math.abs(x.change));
+  const gaps = ASSETS.flatMap((a) => {
+    const r = readFor(desk, a);
+    const g = gapBp(r?.poolPriceUsd ?? null, r?.priceUsd ?? null);
+    return g == null ? [] : [{ symbol: a.symbol, gap: g }];
+  }).sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap));
+  const pegs = ASSETS.filter((a) => a.usdPeg != null).flatMap((a) => {
+    const r = readFor(desk, a);
+    const g = gapBp(r?.priceUsd ?? null, a.usdPeg);
+    return g == null ? [] : [{ symbol: a.symbol, gap: g }];
+  }).sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap));
+  const lines = [];
+  lines.push(moves[0]
+    ? "The largest 24 hour move on this list was " + moves[0].symbol + " at " + fmtPct(moves[0].change) + ", as CoinGecko reported it."
+    : "CoinGecko did not return a 24 hour change, so there is no mover on this read.");
+  lines.push(gaps[0]
+    ? "The widest pool-versus-CoinGecko spread was " + gaps[0].symbol + " at " + fmtBp(gaps[0].gap) + ". A positive figure means the pool printed above CoinGecko. They are two markets at one moment, not a correction."
+    : "No Solana pool price was paired with a CoinGecko price, so there is no spread to report.");
+  if (pegs[0]) lines.push("Among tokens with a one-dollar reference, " + pegs[0].symbol + " sat furthest from it, at " + fmtBp(pegs[0].gap) + " on the CoinGecko price. USDY and OUSG are not in that comparison.");
+  if (!supplyNote.at) lines.push("No earlier supply is stored in this browser, so this read does not claim a supply change.");
+  else if (!supplyNote.changes.length) lines.push("Since the read kept in this browser at " + fmtWhen(supplyNote.at) + ", none of the stored supplies has changed.");
+  else {
+    const shown = supplyNote.changes.slice(0, 3).map((c) => c.symbol + " from " + c.from + " to " + c.to);
+    const more = supplyNote.changes.length > 3 ? " And " + (supplyNote.changes.length - 3) + " more." : "";
+    lines.push("Since the read kept in this browser at " + fmtWhen(supplyNote.at) + ", supply changed for " + shown.join("; ") + "." + more);
+  }
+  return '<section class="signals" aria-labelledby="signals-title"><p class="kicker" id="signals-title">Signals · auto-generated</p><p class="quiet">Written by the page from this read. Not edited, and not a recommendation.</p><ul>' +
+    lines.map((line) => "<li>" + esc(line) + "</li>").join("") + "</ul></section>";
+}
+
 function deskPage(desk, source) {
+  const models = deskModels(desk);
   let total = 0;
   let counted = 0;
   const zeroes = [];
   let widest = null;
   const showHolders = desk.assets.some((r) => (r.largest && r.largest.length > 0) || r.holderCount != null);
-  for (const a of ASSETS) {
-    const r = readFor(desk, a);
-    if (zeroSupply(r?.supplyRaw)) zeroes.push(a.symbol);
-    if (!hasSupply(r?.supplyRaw)) continue;
-    const v = valueAt(r?.supplyRaw ?? null, r?.decimals ?? null, r?.priceUsd ?? null);
-    if (v != null) {
-      total += v;
+  for (const m of models) {
+    if (m.zero) zeroes.push(m.asset.symbol);
+    if (m.value != null) {
+      total += m.value;
       counted += 1;
     }
-    const g = gapBp(r?.poolPriceUsd ?? null, r?.priceUsd ?? null);
-    if (g != null && (widest == null || Math.abs(g) > Math.abs(widest.gap))) widest = { symbol: a.symbol, gap: g };
+    if (m.poolGap != null && (widest == null || Math.abs(m.poolGap) > Math.abs(widest.gap))) widest = { symbol: m.asset.symbol, gap: m.poolGap };
   }
   const treasuries = desk.categories.find((c) => c.id === "tokenized-treasuries");
   const derivedNote = zeroes.length
@@ -188,19 +309,109 @@ function deskPage(desk, source) {
   const failures = desk.failures.length
     ? '<section class="notice" aria-label="Read notes"><p>Some sources did not answer in full.</p><ul>' + desk.failures.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul></section>"
     : "";
-  const sections = SECTIONS.map((s) =>
-    '<section class="section" aria-labelledby="' + s.id + '"><div class="section-head"><p class="numeral">' + s.numeral + '</p><div><h2 id="' + s.id + '">' + esc(s.title) + "</h2><p>" + esc(s.standfirst) + "</p></div></div>" +
-    assetTable(ASSETS.filter((a) => a.group === s.id), desk.assets, showHolders) + "</section>").join("");
+  lastRows = models.map((m) => ({
+    symbol: m.asset.symbol,
+    name: m.asset.name,
+    category: GROUP_LABEL[m.asset.group] || m.asset.group,
+    group: m.asset.group,
+    issuer: m.asset.issuer,
+    mint: m.asset.mint,
+    priceUsd: m.r?.priceUsd ?? null,
+    change24hPct: m.change,
+    change7dPct: m.r?.change7d ?? null,
+    supplyRaw: m.r?.supplyRaw ?? null,
+    solanaValueUsd: m.value,
+    poolPriceUsd: m.r?.poolPriceUsd ?? null,
+    poolGapBp: m.poolGap,
+    pegGapBp: m.pegGap,
+    poolStatus: m.r?.poolStatus ?? "unread",
+    badge: m.badge,
+  }));
+  const rows = models.map((m) => {
+    const a = m.asset;
+    const r = m.r;
+    const gapTone = m.poolGap ?? (m.noPool ? null : m.pegGap);
+    const gapText = m.poolGap != null ? fmtBp(m.poolGap) : m.noPool && m.pegGap != null ? fmtBp(m.pegGap) + " vs $1" : m.noPool ? "No Solana pool" : m.pegGap != null ? fmtBp(m.pegGap) + " vs $1" : NOT_RETURNED;
+    const gapSub = m.poolGap != null ? "Pool vs CoinGecko" : m.noPool && m.pegGap != null ? "No Solana pool. CoinGecko vs $1" : m.noPool ? "GeckoTerminal has no pool" : a.usdPeg != null ? "CoinGecko vs peg" : "Pool price not returned";
+    const holders = showHolders
+      ? "<td>" + esc(fmtShare(m.share)) + '<span class="sub">' +
+        esc(r?.holderCount != null ? fmtCount(r.holderCount) + " non-zero accounts" : r?.largest?.length ? r.largest.length + " largest accounts" : "Not on this read") + "</span></td>"
+      : "";
+    const badges = (m.badge ? '<span class="badge">' + esc(m.badge) + "</span>" : "") + (m.mover ? '<span class="badge">24h move</span>' : "");
+    return '<tr class="' + (m.mover ? "mover" : "") + '" data-group="' + a.group + '" data-symbol="' + esc(a.symbol) + '" data-search="' + esc((a.symbol + " " + a.name + " " + a.issuer).toLowerCase()) +
+      '" data-value="' + (m.value == null ? "" : String(m.value)) + '" data-price="' + (r?.priceUsd == null ? "" : String(r.priceUsd)) + '" data-change="' + (m.change == null ? "" : String(m.change)) + '" data-gap="' + (m.poolGap == null ? "" : String(m.poolGap)) + '">' +
+      '<th scope="row"><a href="/asset/' + a.slug + '">' + esc(a.symbol) + "</a>" + badges + '<span class="sub">' + esc(a.name) + "<br>" + esc(a.issuer) + "</span></th>" +
+      "<td>" + esc(GROUP_LABEL[a.group] || a.group) + "</td>" +
+      "<td>" + esc(m.zero ? "No supply on this mint" : fmtUnits(r?.supplyRaw ?? null, r?.decimals ?? null)) +
+      '<span class="sub">' + esc(m.zero ? "No tokens in issue on Solana" : "At CoinGecko price " + fmtUsd(m.value, true)) + "</span></td>" +
+      "<td>" + esc(fmtUsd(r?.priceUsd)) + '<span class="sub">Global cap ' + esc(fmtUsd(r?.globalMarketCap, true)) + "</span></td>" +
+      '<td class="' + tone(m.change) + '">' + esc(fmtPct(m.change)) + "</td>" +
+      '<td class="' + tone(gapTone) + '">' + esc(gapText) + '<span class="sub">' + esc(gapSub) + "</span></td>" + holders + "</tr>";
+  });
+  const sortHead = (key, label) => '<th scope="col" data-sort-col="' + key + '" aria-sort="' + (filter.sort === key ? (filter.dir === "asc" ? "ascending" : "descending") : "none") + '"><button type="button" data-sort="' + key + '">' + label + "</button></th>";
+  const table = '<div class="table-scroll" tabindex="0"><table id="desk-table"><caption class="sr">All assets on the desk</caption><thead><tr>' +
+    sortHead("symbol", "Asset") + '<th scope="col">Category</th>' + sortHead("value", "Solana supply") + sortHead("price", "CoinGecko") + sortHead("change", "24h") + sortHead("gap", "Pool gap") +
+    (showHolders ? '<th scope="col">Largest accounts</th>' : "") + "</tr></thead><tbody>" + rows.join("") + "</tbody></table></div>";
+  const chips = [["all", "All"], ["treasury", "Treasuries"], ["equity", "xStocks"], ["stablecoin", "Stablecoins"]].map(([id, label]) =>
+    '<button type="button" data-group="' + id + '" aria-pressed="' + (filter.group === id ? "true" : "false") + '">' + label + "</button>").join("");
   const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Solana · Tokenisation</p><h1>Solana Tokenisation Desk</h1>' +
-    '<p class="lede">A research desk for tokenised treasuries, tokenised equities and stablecoins on Solana. CoinGecko supplies the price. The chain supplies the supply and the largest token accounts. Where a Solana pool price exists, the desk shows the gap against the CoinGecko price.</p>' +
+    '<p class="lede">What is on Solana, at the CoinGecko price, for tokenised treasuries, tokenised equities and stablecoins. Where a pool exists, the desk shows the gap. When a source is silent, the page says so.</p>' +
     '<ul class="facts">' +
     "<li><span>Solana supply at the CoinGecko price</span><strong>" + esc(counted ? fmtUsd(total, true) : NOT_RETURNED) + "</strong><span>" + esc(derivedNote) + "</span></li>" +
     "<li><span>CoinGecko category: Tokenized Treasuries</span><strong>" + esc(fmtUsd(treasuries?.marketCap, true)) + "</strong><span>Global category market cap, not a Solana supply.</span></li>" +
-    "<li><span>Widest Solana pool gap</span><strong>" + esc(widest ? widest.symbol + " " + fmtBp(widest.gap) : NOT_RETURNED) + "</strong><span>Pool price against the CoinGecko price.</span></li></ul>" +
+    "<li><span>Widest Solana pool gap</span><strong>" + esc(widest ? widest.symbol + " " + fmtBp(widest.gap) : NOT_RETURNED) + "</strong><span>Pool price against the CoinGecko price. Premium and discount badges mark a spread of " + SPREAD_BP + " basis points or more.</span></li></ul>" +
     failures +
     (showHolders ? "" : '<p class="quiet">Largest-account shares are not on this read. The public Solana RPCs a browser can call do not serve that scan without a key.</p>') +
-    sections + "</main>";
+    categoryOverview(desk, models) +
+    signalsPanel(desk) +
+    '<div class="toolbar"><label>Search <input id="desk-search" type="search" autocomplete="off" placeholder="Symbol, name, issuer"></label><div class="segment" role="group" aria-label="Category">' + chips + '</div><button type="button" data-export="csv">Download CSV</button><button type="button" data-export="json">Download JSON</button></div>' +
+    '<p id="section-blurb" class="quiet"></p><p id="filter-count" class="quiet"></p><p id="filter-empty" class="quiet" hidden>No asset on this desk matches that search.</p>' +
+    table + "</main>";
   return main + colophon({ when: fmtWhen(desk.fetchedAt), slot: desk.slot, host: desk.rpcHost, via: source });
+}
+
+function applyFilter() {
+  const table = document.getElementById("desk-table");
+  if (!table) return;
+  const q = filter.q.trim().toLowerCase();
+  const body = table.tBodies[0];
+  const domRows = [...body.rows];
+  const dir = filter.dir === "asc" ? 1 : -1;
+  domRows.sort((a, b) => {
+    if (filter.sort === "symbol") return a.dataset.symbol.localeCompare(b.dataset.symbol) * dir;
+    const av = a.dataset[filter.sort];
+    const bv = b.dataset[filter.sort];
+    const an = av === "" || av == null ? null : Number(av);
+    const bn = bv === "" || bv == null ? null : Number(bv);
+    if (an == null && bn == null) return a.dataset.symbol.localeCompare(b.dataset.symbol);
+    if (an == null) return 1;
+    if (bn == null) return -1;
+    return (an - bn) * dir;
+  });
+  let shown = 0;
+  for (const row of domRows) {
+    body.appendChild(row);
+    const groupOk = filter.group === "all" || row.dataset.group === filter.group;
+    const text = row.dataset.search || "";
+    const show = groupOk && (!q || text.includes(q));
+    row.hidden = !show;
+    if (show) shown += 1;
+  }
+  const empty = document.getElementById("filter-empty");
+  if (empty) empty.hidden = shown !== 0;
+  const count = document.getElementById("filter-count");
+  if (count) count.textContent = shown + " of " + domRows.length + " assets on screen. A move of " + MOVER_PCT + "% or more is marked 24h move. CSV and JSON download these rows.";
+  table.querySelectorAll("th[data-sort-col]").forEach((th) => {
+    th.setAttribute("aria-sort", th.dataset.sortCol === filter.sort ? (filter.dir === "asc" ? "ascending" : "descending") : "none");
+  });
+  document.querySelectorAll("[data-group]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.group === filter.group ? "true" : "false"));
+  const input = document.getElementById("desk-search");
+  if (input && document.activeElement !== input && input.value !== filter.q) input.value = filter.q;
+  const blurb = document.getElementById("section-blurb");
+  if (blurb) {
+    const section = SECTIONS.find((s) => s.id === filter.group);
+    blurb.textContent = section ? section.standfirst : "Thirteen assets in three sections. Filtering and sorting stay in this browser. They do not call the network again.";
+  }
 }
 
 export function buildNote(desk) {
@@ -283,13 +494,13 @@ export function buildNote(desk) {
 function notePage(desk, source) {
   const note = buildNote(desk);
   const rows = note.rows.map((r) => '<tr><th scope="row"><a href="/asset/' + r.slug + '">' + esc(r.symbol) + "</a></th><td>" + esc(r.change24h) + "</td><td>" + esc(r.change7d) + "</td><td>" + esc(r.gap) + "</td><td>" + esc(r.solanaValue) + "</td></tr>").join("");
-  return '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Weekly note</p><h1>What the desk can say</h1><p class="meta">' + esc(note.when) + "</p>" +
+  return '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Weekly note</p><h1>What the desk can say</h1><p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="meta">' + esc(note.when) + "</p>" +
     '<div class="prose">' + note.paragraphs.map((x) => "<p>" + esc(x) + "</p>").join("") + "</div>" +
     '<div class="table-scroll"><table><caption class="sr">Figures used in the note</caption><thead><tr><th scope="col">Asset</th><th scope="col">24h</th><th scope="col">7d</th><th scope="col">Gap</th><th scope="col">Solana value</th></tr></thead><tbody>' + rows + "</tbody></table></div></main>" +
     colophon({ when: note.when, slot: desk.slot, host: desk.rpcHost, via: source });
 }
 
-function assetPage(asset, desk, source, points) {
+function assetPage(asset, desk, source, points, days) {
   const r = readFor(desk, asset);
   const poolGap = gapBp(r?.poolPriceUsd ?? null, r?.priceUsd ?? null);
   const pegGap = asset.usdPeg == null ? null : gapBp(r?.priceUsd ?? null, asset.usdPeg);
@@ -298,6 +509,8 @@ function assetPage(asset, desk, source, points) {
   const value = zero ? null : valueAt(r?.supplyRaw ?? null, r?.decimals ?? null, r?.priceUsd ?? null);
   const noPool = r?.poolStatus === "none" ? "No Solana pool" : null;
   const holders = !!((r?.largest && r.largest.length > 0) || r?.holderCount != null);
+  const windowDays = normalizeChartDays(days);
+  const spread = spreadSentence(asset, r);
   const stats = [
     { label: "Solana supply", value: zero ? "No supply on this mint" : fmtUnits(r?.supplyRaw ?? null, r?.decimals ?? null) },
     { label: "At the CoinGecko price", value: zero ? "Not a Solana float" : fmtUsd(value, true) },
@@ -321,13 +534,16 @@ function assetPage(asset, desk, source, points) {
           esc(units == null ? NOT_RETURNED : new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 }).format(units)) + "</td><td>" + esc(fmtShare(s)) + "</td></tr>";
       }).join("") + "</tbody></table></div>"
     : "";
+  const toggles = [7, 30, 90].map((d) => '<button type="button" data-days="' + d + '" aria-pressed="' + (d === windowDays ? "true" : "false") + '">' + d + "d</button>").join("");
   const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker"><a href="/">Desk</a> · ' + esc(asset.issuer) + "</p>" +
     "<h1>" + esc(asset.symbol) + '<span class="name-sub">' + esc(asset.name) + "</span></h1>" +
     '<p class="lede">' + esc(asset.about) + "</p>" +
     '<p class="meta">Mint <code>' + asset.mint + "</code><br>Token program " + esc(programLabel(r?.programOwner ?? null)) + "<br>" +
     '<a href="https://www.coingecko.com/en/coins/' + asset.coinId + '">CoinGecko</a> · <a href="https://solscan.io/token/' + asset.mint + '">Solscan</a> · <a href="https://www.geckoterminal.com/solana/tokens/' + asset.mint + '">GeckoTerminal</a></p>' +
-    statsHtml + "<h2>Seven days</h2>" +
-    '<div id="chart-slot">' + (points ? chart(points) : '<p class="quiet">Reading the seven-day CoinGecko series.</p>') + "</div>" +
+    '<p class="meta"><a href="/asset/' + asset.slug + '">/asset/' + asset.slug + '</a> <button type="button" data-copy-link>Copy link</button></p><p id="copy-status" class="quiet" role="status"></p>' +
+    statsHtml + "<h2>CoinGecko price</h2>" +
+    '<div class="segment" role="group" aria-label="Chart window">' + toggles + "</div>" +
+    '<div id="chart-slot">' + (points ? chart(points, windowDays, spread) : '<p class="quiet">Reading the CoinGecko series.</p>') + "</div>" +
     (holders ? "<h2>Largest token accounts</h2>" : '<p class="quiet">Largest token accounts are not on this read. The public Solana RPCs a browser can call do not serve that scan without a key.</p>') +
     accounts +
     (holders ? '<p class="quiet">' + (r?.holderCount == null ? "These are the largest token accounts returned for this mint." : "Non-zero token accounts are accounts whose balance is above zero. The count is not unique wallets.") + "</p>" : "") +
@@ -337,7 +553,7 @@ function assetPage(asset, desk, source, points) {
 
 function loadingMain(kickerHtml, title, error) {
   return '<main class="wrap" id="content" data-read="loading"><p class="kicker">' + kickerHtml + "</p><h1>" + esc(title) + "</h1>" +
-    (error ? '<p class="lede">' + esc(error) + "</p>" : '<p class="lede" data-read="loading">' + LOADING_LEDE + "</p>") + "</main>";
+    (error ? '<p class="lede">' + esc(error) + '</p><p class="quiet">Nothing has been filled in. <button type="button" onclick="location.reload()">Try again</button></p>' : '<p class="lede" data-read="loading">' + LOADING_LEDE + '</p><div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div>') + "</main>";
 }
 
 function errorBoundary() {
@@ -358,42 +574,117 @@ async function start() {
   const asset = page === "asset" ? ASSETS.find((a) => a.slug === body.dataset.slug) : null;
   if (page === "asset" && !asset) return;
 
-  let current = null; // { desk, source }
+  let current = null;
   let points = null;
   const render = () => {
     if (!current) return;
     try {
-      if (page === "desk") mount(deskPage(current.desk, current.source));
-      else if (page === "note") mount(notePage(current.desk, current.source));
-      else mount(assetPage(asset, current.desk, current.source, points));
+      if (page === "desk") {
+        mount(deskPage(current.desk, current.source));
+        applyFilter();
+      } else if (page === "note") mount(notePage(current.desk, current.source));
+      else mount(assetPage(asset, current.desk, current.source, points, chartDays));
     } catch (err) {
       console.error(err);
       mount(errorBoundary());
     }
   };
 
+  const paintChart = () => {
+    const slot = document.getElementById("chart-slot");
+    if (!current || !slot || !asset) return;
+    slot.innerHTML = chart(points || [], chartDays, spreadSentence(asset, readFor(current.desk, asset)));
+    document.querySelectorAll("[data-days]").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.days) === chartDays ? "true" : "false"));
+  };
+
+  document.addEventListener("click", async (e) => {
+    const daysBtn = e.target.closest("[data-days]");
+    if (daysBtn && asset) {
+      chartDays = normalizeChartDays(daysBtn.dataset.days);
+      document.querySelectorAll("[data-days]").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.days) === chartDays ? "true" : "false"));
+      const slot = document.getElementById("chart-slot");
+      if (slot) slot.innerHTML = '<p class="quiet">Reading the ' + chartDays + "-day CoinGecko series.</p>";
+      try {
+        points = await getChart(asset.coinId, chartDays);
+      } catch {
+        points = [];
+      }
+      paintChart();
+      return;
+    }
+    const groupBtn = e.target.closest("[data-group]");
+    if (groupBtn) {
+      filter.group = groupBtn.dataset.group;
+      applyFilter();
+      return;
+    }
+    const sortBtn = e.target.closest("[data-sort]");
+    if (sortBtn) {
+      const key = sortBtn.dataset.sort;
+      if (filter.sort === key) filter.dir = filter.dir === "asc" ? "desc" : "asc";
+      else {
+        filter.sort = key;
+        filter.dir = key === "symbol" ? "asc" : "desc";
+      }
+      applyFilter();
+      return;
+    }
+    const exportBtn = e.target.closest("[data-export]");
+    if (exportBtn && current) {
+      const rows = visibleRows();
+      if (exportBtn.dataset.export === "csv") {
+        const lines = [EXPORT_KEYS.join(",")].concat(rows.map((row) => EXPORT_KEYS.map((key) => csvCell(row[key])).join(",")));
+        download("solana-tokenisation-desk.csv", lines.join("\n"), "text/csv;charset=utf-8");
+      } else {
+        download("solana-tokenisation-desk.json", JSON.stringify(rows, null, 2), "application/json");
+      }
+      return;
+    }
+    if (e.target.closest("[data-copy-link]")) {
+      const url = location.origin + "/asset/" + (asset ? asset.slug : "");
+      const status = document.getElementById("copy-status");
+      try {
+        await navigator.clipboard.writeText(url);
+        if (status) status.textContent = "Link copied.";
+      } catch {
+        if (status) status.textContent = url;
+      }
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "desk-search") return;
+    filter.q = e.target.value;
+    applyFilter();
+  });
+
   if (asset) {
-    getChart(asset.coinId)
+    getChart(asset.coinId, chartDays)
       .then((p) => { points = p; })
       .catch(() => { points = []; })
-      .then(() => {
-        const slot = document.getElementById("chart-slot");
-        if (current && slot) slot.innerHTML = chart(points);
-      });
+      .then(() => paintChart());
   }
+
+  const noteSupply = (desk) => {
+    if (supplyNoted || !hasFigures(desk)) return;
+    supplyNoted = true;
+    supplyNote = recallSupply(desk);
+  };
 
   try {
     const read = await getDesk((first) => {
       if (hasFigures(first)) {
+        noteSupply(first);
         current = { desk: first, source: "browser" };
         render();
       }
     });
+    noteSupply(read.desk);
     current = read;
     render();
   } catch (err) {
     const msg = err instanceof Error ? err.message : "The desk could not be read.";
-    if (page === "desk") mount(loadingMain("Solana · Tokenisation", "Solana Tokenisation Desk", msg).replace("</main>", '<p class="quiet">Not returned.</p></main>'));
+    if (page === "desk") mount(loadingMain("Solana · Tokenisation", "Solana Tokenisation Desk", msg));
     else if (page === "note") mount(loadingMain("Weekly note", "What the desk can say", msg));
     else mount(loadingMain('<a href="/">Desk</a> · ' + esc(asset.issuer), asset.symbol, msg));
   }

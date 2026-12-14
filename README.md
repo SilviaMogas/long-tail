@@ -17,11 +17,11 @@ Nothing is hardcoded. Every figure comes from a live public source at read time.
 | Route | What it shows |
 | --- | --- |
 | `/` | The desk: three sections (Treasuries, Tokenised equities, Stablecoins), 13 assets, with Solana supply, the CoinGecko price and global cap, 24h change and the pool or peg gap. Headline facts: Solana supply at the CoinGecko price (derived), the CoinGecko *Tokenized Treasuries* category cap, and the widest Solana pool gap. |
-| `/asset/{slug}` | One asset: mint, token program (SPL Token / Token-2022), all figures, a seven-day CoinGecko price chart (SVG), and links to CoinGecko, Solscan and GeckoTerminal. |
+| `/asset/{slug}` | One asset: mint, token program (SPL Token / Token-2022), all figures, a CoinGecko price chart (7, 30 or 90 days), the latest Solana pool spread where a pool exists, a copy-link control, and links to CoinGecko, Solscan and GeckoTerminal. |
 | `/note` | The weekly note, written in the browser from the current read. It covers the CoinGecko category caps, the derived Solana total, the largest 24h move, the widest pool gap, the furthest from peg, and treasury supply. Every sentence comes from figures that came back. |
 | `/method` | The methodology: endpoints, what is derived, caveats, and the list of mints. |
 | `/api/desk` | Server fallback. The Worker makes the same read and returns JSON. |
-| `/api/chart/{coinId}` | Server fallback for the seven-day chart (desk coins only). |
+| `/api/chart/{coinId}?days=7` | Server fallback for the chart (desk coins only). `days` may be 7, 30 or 90. |
 
 ## Assets (13)
 
@@ -58,6 +58,19 @@ Each mint is the Solana address CoinGecko returned in `platforms.solana` for tha
   That gives the count of non-zero token accounts and the largest balances.
 - Supply maths uses BigInt on the raw integer supply, so precision is not lost before it is scaled by the decimals.
 
+## Extra mile
+
+The desk page, in the browser:
+
+- **Category overview.** Derived Solana value for treasuries, xStocks and stablecoins, each as a share of this desk's total. Where it is meaningful, that value is also set next to CoinGecko's global category cap and labelled as a different measure.
+- **Signals.** Short lines written from the live read: the largest 24 hour move, the widest pool-versus-CoinGecko spread, the furthest dollar reference, and supply changes against the previous read kept in this browser. The panel is marked auto-generated. If this browser has no earlier supply, the line says so. It does not invent a delta.
+- **Table.** Search, category chips (treasuries, xStocks, stablecoins) and sortable columns. A spread of 25 basis points or more is badged Premium or Discount. A 24 hour move of 3% or more is badged and highlighted. Badges use words, not colour alone.
+- **Chart.** On an asset page, 7d / 30d / 90d from CoinGecko `market_chart`. The latest pool spread is a sentence under the line. The line is not a pool history. Each window is cached in the tab for about 15 minutes.
+- **Export.** CSV and JSON of the rows on screen. `GET /api/desk` remains the documented public JSON read. The method page lists the fields.
+- **Share.** Each asset is `/asset/{slug}`, with Open Graph title, description and `/og.svg`. Copy link uses the clipboard, and shows the URL if the clipboard is refused.
+
+The server keeps a successful `/api/desk` read for about 90 seconds and a non-empty chart for about five minutes, keyed so a different RPC or CoinGecko key is not served from the wrong entry. The browser still does the primary read.
+
 ## Derived figures
 
 - **Solana supply at the CoinGecko price** = on-chain supply × CoinGecko price. It is labelled as derived. It is not CoinGecko's market cap, which is global and covers several chains.
@@ -72,6 +85,7 @@ public/
   static/app.js    browser renderer for the desk, note and asset pages, with a tab cache (sessionStorage, ~8 min)
   static/desk.css  styles
   icon.svg
+  og.svg           static Open Graph image for asset and desk links
 src/routes.js      shared routing: page shells, the /method page, /api/desk and /api/chart
 src/worker.js      Cloudflare Worker entry (calls src/routes.js)
 api/index.js       Vercel Function entry (calls src/routes.js)
@@ -79,6 +93,8 @@ vercel.json        rewrites dynamic routes to the function; static files come fr
 test/              unit, route, live-read and worker smoke tests
 wrangler.toml
 ```
+
+The visual system follows [Trust the Signal](https://www.trustthesignal.media/): paper `#f4f1ea`, ink `#111`, signal red `#d62828`, oxblood `#5a1a1a`, Playfair Display for the wordmark and headlines, Lora for body text, Barlow Condensed for labels. The wordmark in the header links back to the publication. The same palette is described on [Silvia Mogas's brand guide](https://www.silviamogas.com/brand) (paper `#FAF7F2`, ink `#0A0A0A`, red `#C8102E`, Playfair Display). The blackletter masthead on the publication site is not used here, so the desk stays readable.
 
 The read runs in the **visitor's browser**. Public CoinGecko, GeckoTerminal and `solana-rpc.publicnode.com` allow cross-origin reads. Cloudflare's shared Worker IPs are often rate-limited or refused by those hosts, so a browser read is more reliable.
 If the browser read returns no prices and no supplies, the page calls `/api/desk`, and the server (the Worker, or the Vercel Function) makes the same read.
