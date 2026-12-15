@@ -364,6 +364,11 @@ function dollarGrid(cover, label, small) {
   return '<div class="tank' + (small ? " tank-sm" : "") + '" role="img" aria-label="' + esc(label) + '"><span class="water" style="--h:' + pct.toFixed(2) + '%"></span></div>';
 }
 
+function shareUrl(figure) {
+  const text = "Only " + figure + " of every US$100 of tokenised stocks on Solana sits in a Solana pool you could sell into. Can you get out?";
+  return "https://x.com/intent/post?text=" + encodeURIComponent(text) + "&url=" + encodeURIComponent(pageUrl("/"));
+}
+
 function exitHero(brief) {
   const equity = brief.groups.find((g) => g.id === "equity");
   if (equity?.cover == null) return "";
@@ -372,7 +377,7 @@ function exitHero(brief) {
   const none = brief.noPool.length ? brief.noPool.map((x) => x.asset.symbol).join(", ") + " · " + fmtUsd(brief.noPoolValue, true) : "None on this read";
   return '<section class="hero" aria-label="The exit test in one figure"><div class="hero-num"><p class="kicker">Live from Solana mainnet and CoinGecko</p><strong>' + esc(figure) + '</strong><span>of every <b>US$100</b> of tokenised stocks issued on Solana sits in a Solana pool you could sell into.</span>' +
     '<dl class="hero-stats"><div><dt>Thinnest</dt><dd>' + esc(thin) + '</dd></div><div><dt>No Solana pool</dt><dd>' + esc(none) + '</dd></div><div><dt>Read</dt><dd>' + esc(brief.when) + "</dd></div></dl>" +
-    '<p class="hero-cta"><a href="#wallet">Check my wallet</a><a class="alt" href="#exit-title">Try a position size</a></p></div>' +
+    '<p class="hero-cta"><a href="#wallet">Check my wallet</a><a class="alt" href="#exit-title">Try a position size</a><a class="alt" target="_blank" rel="noopener" href="' + esc(shareUrl(figure)) + '">Share on X</a></p></div>' +
     '<div class="hero-grid"><p class="tank-top">Tank = US$100 of tokenised stocks issued</p>' + dollarGrid(equity.cover, figure + " of US$100 in Solana pools") +
     '<p class="tank-scale"><span>Empty</span><span>Water = what sits in Solana pools</span></p></div></section>';
 }

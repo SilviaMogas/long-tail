@@ -803,6 +803,9 @@ body.embed h1 {
   .hero-stats {
     grid-template-columns:1fr 1fr;
   }
+  .hero .tank {
+    height:180px;
+  }
 }
 .howto {
   list-style:none;
