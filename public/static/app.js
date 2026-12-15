@@ -382,6 +382,13 @@ function exitHero(brief) {
     '<p class="tank-scale"><span>Empty</span><span>Water = what sits in Solana pools</span></p></div></section>';
 }
 
+function whySection() {
+  return '<section class="why" aria-labelledby="why-title"><h2 id="why-title">What this is for</h2>' +
+    "<p>Tokenised stocks and funds on Solana are sold as liquid: buy any time, sell any time. But selling on Solana needs someone to buy from you. That someone is a <b>pool</b>: money sitting in a decentralised exchange, ready to take the other side of your sale. If the pool is small and your position is big, you either cannot sell, or you push the price down doing it.</p>" +
+    "<p>Say you hold <b>US$50,000</b> of a tokenised stock. Connect a wallet or type the size below, and this desk answers one of three ways: <strong>You can get out</strong> — the position is small next to the pools. <strong>You would move the price</strong> — it is a large share of them. <strong>No Solana exit</strong> — there is no pool here at all; the way out is the issuer, not a DEX.</p>" +
+    "<p>That is all this page does: <b>before you buy, it tells you whether you can sell</b>. It is read-only, nothing is signed, and none of it is investment advice.</p></section>";
+}
+
 function howToRead() {
   const steps = [
     ["1", "Pick an asset", "Tokenised Apple, Nvidia, a treasury fund or a dollar, as issued on Solana."],
@@ -755,11 +762,12 @@ function deskPage(desk, source) {
     '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
   const main = '<main class="wrap" id="content" data-read="' + source + '"><h1>Can you get out?</h1>' +
     exitHero(exitBrief(desk)) +
+    whySection() +
     howToRead() +
     walletSection() +
     riskMap(desk) +
     wireSection(desk) +
-    '<p class="lede">Tokenised stocks, treasuries and dollars on Solana are sold as liquid. This desk checks how much of each one actually sits in Solana pools, so you can size the exit before the entry.</p>' +
+    '<p class="lede">Every figure below is live: supply from the Solana mint, price from CoinGecko, pools from GeckoTerminal. For each asset, one question: of every US$100 issued on Solana, how many dollars sit where a holder could actually sell?</p>' +
     exitPanel(desk) +
     summary +
     '<ul class="facts">' +

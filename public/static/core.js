@@ -205,7 +205,7 @@ export function fmtDay(t) {
 export function fmtUsd(a, compact = false) {
   if (!isNum(a)) return NOT_RETURNED;
   if (compact && Math.abs(a) >= 1e3) {
-    return new Intl.NumberFormat("en-GB", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 }).format(a);
+    return new Intl.NumberFormat("en-GB", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(a);
   }
   const abs = Math.abs(a);
   const digits = abs >= 1e3 ? 0 : abs === 0 || abs >= 100 ? 2 : abs >= 1 ? 4 : 6;
