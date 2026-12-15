@@ -1,6 +1,6 @@
 // Offline checks of the asset list and the derived-figure maths. Run: npm test
 import assert from "node:assert/strict";
-import { ASSETS, SECTIONS, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays, ISSUERS, issuerBySlug, issuerLabel, citation, deskBrief, atomFeed, assetsForIssuer, poolCover, fmtPer100, poolTurnover, sizeCheck, exitRows, exitBrief, b58decode, b58encode, associatedTokenAddress, walletExit, parseWire } from "../public/static/core.js";
+import { ASSETS, SECTIONS, exitCapacityUsd, exitCapacity2, exitCapacity5, wallStreetRows, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays, ISSUERS, issuerBySlug, issuerLabel, citation, deskBrief, atomFeed, assetsForIssuer, poolCover, fmtPer100, poolTurnover, sizeCheck, exitRows, exitBrief, b58decode, b58encode, associatedTokenAddress, walletExit, parseWire } from "../public/static/core.js";
 
 assert.equal(ASSETS.length, 13, "13 assets on the desk");
 assert.equal(new Set(ASSETS.map((a) => a.mint)).size, 13, "mints are unique");
@@ -110,3 +110,25 @@ assert.equal(wire.length, 1);
 assert.equal(wire[0].title, "A & B");
 assert.equal(wire[0].date, "2026-12-14T10:00:00.000Z");
 console.log("unit: all checks passed");
+
+// The two per cent read: constant-product capacity maths
+assert.equal(exitCapacityUsd(null, 0.02), null);
+assert.equal(exitCapacityUsd(0, 0.02), null);
+assert.equal(exitCapacityUsd(1000, 0), null);
+// p = 2%: factor 1/sqrt(0.98) - 1 ~= 0.0101525, quote side is half the reserve
+assert.ok(Math.abs(exitCapacityUsd(1e6, 0.02) - 1e6 / 2 * 0.0101525) < 1e6 * 1e-6, "2% capacity matches constant-product maths");
+// a sale at capacity moves the price just under the band
+const cap = exitCapacity2(1e6);
+assert.ok(cap > 4000 && cap < 6000, "US$1m reserve allows roughly US$5k inside 2%");
+assert.ok(exitCapacity5(1e6) > exitCapacity2(1e6), "the 5% band is wider than the 2% band");
+assert.ok(Math.abs(exitCapacity5(1e6) / cap - 2.55) < 0.1, "5% capacity is about 2.5x the 2% capacity");
+const wsDesk = { assets: [
+  { slug: "spyx", poolReserveUsd: 1e6, poolStatus: "ok", supplyRaw: "1000000000", decimals: 6, priceUsd: 100 },
+  { slug: "buidl", poolStatus: "none", supplyRaw: "1000000000", decimals: 6, priceUsd: 1 },
+] };
+const wsRows = wallStreetRows(wsDesk);
+assert.equal(wsRows.length, 2, "both assets appear");
+assert.equal(wsRows[0].asset.slug, "buidl", "no-pool asset ranks shallowest");
+assert.equal(wsRows[0].cap5, 0, "no-pool capacity is zero, not null");
+assert.ok(wsRows[1].cap2 > 4000 && wsRows[1].cap2 < 6000, "pooled asset keeps its constant-product capacity");
+
