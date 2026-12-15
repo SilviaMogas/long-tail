@@ -5,7 +5,7 @@ import {
   ASSETS, SECTIONS, NOT_RETURNED, browserConfig, readDesk, readChart, hasFigures, hasSupply, zeroSupply,
   fmtWhen, fmtDay, fmtUsd, fmtUnits, fmtPct, fmtBp, fmtShare, fmtCount, toUnits, valueAt, gapBp, topShare, tone, programLabel,
   normalizeChartDays, deskBrief, citation, fmtCiteWhen, issuerForAsset, issuerLabel, issuerBySlug, assetsForIssuer,
-  exitRows, exitBrief, fmtPer100, fmtTimes, sizeCheck, readTokenPools, isNum, THIN_COVER, readWalletHoldings, walletExit, wallStreetRows,
+  exitRows, exitBrief, fmtPer100, fmtTimes, sizeCheck, readTokenPools, isNum, THIN_COVER, readWalletHoldings, walletExit, wallStreetRows, exitCapacity5,
 } from "./core.js";
 
 const READ_KEY = "tts-desk-read-v3";
@@ -782,6 +782,10 @@ function deskPage(desk, source) {
     const ex = exits.get(a.slug);
     const coverCell = "<td>" + esc(coverFigure(ex, m.zero)) + '<span class="sub">' +
       esc(coverSub(ex)) + "</span></td>";
+    const cap5 = ex ? exitCapacity5(ex.noPool ? 0 : ex.reserve) : null;
+    const capText = ex?.noPool ? "No on-chain exit" : cap5 != null && cap5 > 0 ? fmtUsd(cap5, true) : NOT_RETURNED;
+    const capSub = ex?.noPool ? "The exit is the issuer" : cap5 != null ? "Constant-product floor" : "Reserve not returned";
+    const capCell = "<td>" + esc(capText) + '<span class="sub">' + esc(capSub) + "</span></td>";
     return '<tr class="' + (m.mover ? "mover " : "") + (changed ? "since-visit" : "") + '" data-group="' + a.group + '" data-symbol="' + esc(a.symbol) + '" data-search="' + esc((a.symbol + " " + a.name + " " + a.issuer).toLowerCase()) +
       '" data-value="' + (m.value == null ? "" : String(m.value)) + '" data-price="' + (r?.priceUsd == null ? "" : String(r.priceUsd)) + '" data-change="' + (m.change == null ? "" : String(m.change)) + '" data-gap="' + (m.poolGap == null ? "" : String(m.poolGap)) + '" data-cover="' + (ex?.cover == null ? "" : String(ex.cover)) + '">' +
       '<th scope="row"><a href="/asset/' + a.slug + '">' + esc(a.symbol) + "</a>" + badges + '<span class="sub">' + esc(a.name) + "<br>" + issuerHtml + "</span>" + citeButton(rowCite) + watchButton(a.slug) +
@@ -790,13 +794,14 @@ function deskPage(desk, source) {
       "<td>" + esc(m.zero ? "No supply on this mint" : fmtUnits(r?.supplyRaw ?? null, r?.decimals ?? null)) +
       '<span class="sub">' + esc(m.zero ? "No tokens in issue on Solana" : "At CoinGecko price " + fmtUsd(m.value, true)) + "</span></td>" +
       coverCell +
+      capCell +
       "<td>" + esc(fmtUsd(r?.priceUsd)) + '<span class="sub">Global cap ' + esc(fmtUsd(r?.globalMarketCap, true)) + "</span></td>" +
       '<td class="' + tone(m.change) + '">' + esc(fmtPct(m.change)) + "</td>" +
       '<td class="' + tone(gapTone) + '">' + esc(gapText) + '<span class="sub">' + esc(gapSub) + "</span></td>" + holders + "</tr>";
   });
   const sortHead = (key, label) => '<th scope="col" data-sort-col="' + key + '" aria-sort="' + (filter.sort === key ? (filter.dir === "asc" ? "ascending" : "descending") : "none") + '"><button type="button" data-sort="' + key + '">' + label + "</button></th>";
   const table = '<div class="table-scroll" tabindex="0"><table id="desk-table"><caption class="sr">All assets on the desk</caption><thead><tr>' +
-    sortHead("symbol", "Asset") + '<th scope="col">Category</th>' + sortHead("value", "Solana supply") + sortHead("cover", "In pools") + sortHead("price", "CoinGecko") + sortHead("change", "24h") + sortHead("gap", "Pool gap") +
+    sortHead("symbol", "Asset") + '<th scope="col">Category</th>' + sortHead("value", "Solana supply") + sortHead("cover", "In pools") + '<th scope="col">Exit ≤5%</th>' + sortHead("price", "CoinGecko") + sortHead("change", "24h") + sortHead("gap", "Pool gap") +
     (showHolders ? '<th scope="col">Largest accounts</th>' : "") + "</tr></thead><tbody>" + rows.join("") + "</tbody></table></div>";
   const chips = [["all", "All"], ["treasury", "Treasuries"], ["equity", "xStocks"], ["stablecoin", "Stablecoins"]].map(([id, label]) =>
     '<button type="button" data-group="' + id + '" aria-pressed="' + (filter.group === id ? "true" : "false") + '">' + label + "</button>").join("");
@@ -807,7 +812,7 @@ function deskPage(desk, source) {
     '<li><span>Biggest 24h move</span><strong>' + esc(brief.moverText) + '</strong><span>CoinGecko. A move of ' + MOVER_PCT + '% or more is marked on the table.</span>' + citeButton(citation({ figure: "Largest 24 hour move: " + brief.moverText, sources: ["CoinGecko"], when: brief.when, url: pageUrl("/") })) + "</li>" +
     '<li><span>Data freshness</span><strong>' + esc(brief.when) + '</strong><span>UTC time of this read.</span>' + citeButton(citation({ figure: "Desk read at " + brief.when, sources: ["CoinGecko", "Solana mainnet", "GeckoTerminal"], when: brief.when, url: pageUrl("/") })) + "</li></ul>" +
     '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
-  const main = tickerTape(desk) + '<main class="wrap" id="content" data-read="' + source + '"><h1>Can you get out?</h1>' +
+  const main = tickerTape(desk) + '<nav class="jumpnav" aria-label="On this page"><a href="#ws-title">The two per cent read</a><a href="#map-title">Exit risk map</a><a href="#wire-title">The wire · press</a><a href="#content">The desk</a></nav>' + '<main class="wrap" id="content" data-read="' + source + '"><h1>Can you get out?</h1>' +
     '<p class="standfirst">The exit test for tokenised assets on Solana: before you buy, check whether you could sell.</p>' +
     exitHero(exitBrief(desk)) +
     whySection() +

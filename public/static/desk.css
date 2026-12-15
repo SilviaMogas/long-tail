@@ -1,20 +1,20 @@
 /* Solana Tokenisation Desk styles (Trust the Signal) */
 :root {
-  --bg:#eef2f5;
-  --bg-raised:#ffffff;
-  --ink:#0b2239;
-  --muted:#34475b;
-  --faint:#55687c;
-  --line:#c9d3dd;
-  --red:#b42318;
-  --oxblood:#0b4a8f;
+  --bg:#f4f1ea;
+  --bg-raised:#fffdf7;
+  --ink:#111111;
+  --muted:#3d3a34;
+  --faint:#6b675e;
+  --line:#d8d2c2;
+  --red:#d62828;
+  --oxblood:#d62828;
   --water:#1e6fd9;
-  --water-deep:#0b4a8f;
+  --water-deep:#14508f;
   --up:#1d6b3a;
-  --down:#8f1d1d;
-  --serif:"Archivo", "Helvetica Neue", Arial, sans-serif;
-  --sans:"Archivo", "Helvetica Neue", Arial, sans-serif;
-  --meta:"Archivo", "Helvetica Neue", Arial, sans-serif;
+  --down:#b42318;
+  --serif:"Playfair Display", Georgia, "Times New Roman", serif;
+  --sans:"Lora", Georgia, "Times New Roman", serif;
+  --meta:"Barlow Condensed", "Arial Narrow", Arial, sans-serif;
   --mono:ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   color-scheme:light;
 }
@@ -95,6 +95,7 @@ button:hover {
 }
 .brand {
   font-family:var(--serif);
+  font-weight:800;
   color:var(--ink);
   letter-spacing:0;
   text-transform:none;
@@ -102,22 +103,30 @@ button:hover {
   margin:0;
   font-size:1.7rem;
   line-height:1;
-  display:inline-block;
+  display:inline-flex;
+  align-items:center;
+  gap:.55rem;
+}
+.brand img {
+  width:34px;
+  height:34px;
+  display:block;
 }
 .brand-sub {
   font-family:var(--meta);
-  letter-spacing:0;
-  text-transform:none;
+  letter-spacing:.12em;
+  text-transform:uppercase;
   color:var(--faint);
   margin:.28rem 0 0;
-  font-size:.78rem;
+  font-size:.85rem;
 }
 nav {
   gap:1.1rem;
   font-family:var(--meta);
-  letter-spacing:0;
-  text-transform:none;
-  font-size:.95rem;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  font-size:1.02rem;
+  font-weight:500;
   display:flex;
 }
 nav a {
@@ -151,11 +160,12 @@ h2 {
 }
 .kicker {
   font-family:var(--meta);
-  color:var(--faint);
-  letter-spacing:0;
-  text-transform:none;
+  color:var(--red);
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  font-weight:600;
   margin:0 0 .4rem;
-  font-size:.8rem;
+  font-size:.92rem;
 }
 .lede {
   max-width:42rem;
@@ -881,6 +891,26 @@ body.embed h1 {
   }
 }
 
+.jumpnav {
+  width:min(1120px,100% - 2rem);
+  margin:0 auto 1rem;
+  display:flex;
+  flex-wrap:wrap;
+  gap:.4rem 1.4rem;
+  font-family:var(--meta);
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  font-size:.95rem;
+  font-weight:500;
+}
+.jumpnav a {
+  text-decoration:none;
+  border-bottom:2px solid var(--red);
+  padding-bottom:.1rem;
+}
+.jumpnav a:hover {
+  color:var(--red);
+}
 .tape {
   width:100%;
   overflow:hidden;
