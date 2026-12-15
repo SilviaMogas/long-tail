@@ -7,7 +7,8 @@
 
 This is a research view from [Trust the Signal](https://www.trustthesignal.media/). It is not investment advice, an offer, or a solicitation.
 
-- **Live:** https://long-tail-dun.vercel.app
+- **Live:** https://longtail.trustthesignal.media (also https://long-tail-dun.vercel.app)
+- **Demo script:** [docs/demo-script.md](docs/demo-script.md)
 - **Repo:** https://github.com/SilviaMogas/long-tail
 - **Hackathon:** Solana x CoinGecko Long Tail, track Analytics, Data & Media.
 - **Customer journey:** [docs/customer-journey.md](docs/customer-journey.md)
