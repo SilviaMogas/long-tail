@@ -107,10 +107,8 @@ button:hover {
   align-items:center;
   gap:.55rem;
 }
-.brand img {
-  width:34px;
-  height:34px;
-  display:block;
+.brand-red {
+  color:var(--red);
 }
 .brand-sub {
   font-family:var(--meta);
@@ -684,14 +682,12 @@ body.embed h1 {
 }
 .hero-num strong {
   font-family:var(--serif);
-  font-stretch:62%;
-  font-variation-settings:"wdth" 62;
   font-weight:900;
   color:var(--ink);
   letter-spacing:-.02em;
-  font-size:clamp(4.5rem,11vw,9rem);
-  overflow-wrap:anywhere;
-  line-height:.85;
+  font-size:clamp(3rem,7.5vw,6.2rem);
+  white-space:nowrap;
+  line-height:.95;
   display:block;
   font-variant-numeric:tabular-nums;
 }

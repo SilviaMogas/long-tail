@@ -16,7 +16,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 function masthead(current) {
   const link = (href, key, label) => '<a href="' + href + '"' + (current === key ? ' aria-current="page"' : "") + ">" + label + "</a>";
-  return '<header class="masthead"><a class="skip" href="#content">Skip to content</a><div class="masthead-row"><div class="brand-block"><a class="brand" href="https://www.trustthesignal.media/"><img src="/brand/pigeon-mark.png" alt="" width="34" height="34">Trust the Signal</a><p class="brand-sub">Solana desk · New York</p></div>' +
+  return '<header class="masthead"><a class="skip" href="#content">Skip to content</a><div class="masthead-row"><div class="brand-block"><a class="brand" href="https://www.trustthesignal.media/">Trust the S<span class="brand-red">i</span>gnal</a><p class="brand-sub">Solana desk · New York</p></div>' +
     '<nav aria-label="Sections">' + link("/", "desk", "Desk") + link("/note", "note", "Weekly note") + link("/method", "method", "Method") + "</nav></div>" +
     '<div class="rule" aria-hidden="true"></div></header>';
 }
