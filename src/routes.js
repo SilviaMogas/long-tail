@@ -39,7 +39,7 @@ function page({ title, nav, body, dataPage = "", slug = "", script = true, origi
     '<meta name="twitter:description" content="' + esc(description) + '"><meta name="twitter:image" content="' + esc(image) + '">' +
     '<link rel="icon" href="/icon.svg" sizes="any" type="image/svg+xml">' +
     '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@500;600&display=swap">' +
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">' +
     '<link rel="stylesheet" href="/static/desk.css">' +
     (script ? '<script type="module" src="/static/app.js"><\/script>' : "") + "</head>" +
     '<body class="' + (embed ? "embed" : "") + '" data-page="' + dataPage + '"' + (slug ? ' data-slug="' + esc(slug) + '"' : "") + ">" + mast + '<div id="root">' + body + "</div></body></html>";

@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#f4f1ea"/>
-  <rect x="80" y="80" width="120" height="2" fill="#111111"/>
-  <rect x="80" y="88" width="120" height="2" fill="#111111"/>
-  <text x="80" y="150" fill="#5c564e" font-family="Arial Narrow, Arial, sans-serif" font-size="24" letter-spacing="3">TRUST THE SIGNAL · SOLANA DESK</text>
-  <text x="80" y="260" fill="#111111" font-family="Georgia, serif" font-size="92">Can you get out?</text>
-  <text x="80" y="340" fill="#3d3a36" font-family="Georgia, serif" font-size="34">The exit test for tokenised assets on Solana:</text>
-  <text x="80" y="390" fill="#3d3a36" font-family="Georgia, serif" font-size="34">how much of what is issued sits in a pool.</text>
-  <text x="80" y="520" fill="#d62828" font-family="Georgia, serif" font-size="30">Tokenised is not the same as tradeable.</text>
-  <text x="80" y="570" fill="#5a1a1a" font-family="Georgia, serif" font-size="22">CoinGecko API · GeckoTerminal · Solana mainnet. Not an offer.</text>
+  <rect width="1200" height="630" fill="#eef2f5"/>
+  <rect x="80" y="80" width="120" height="2" fill="#0b2239"/>
+  <rect x="80" y="88" width="120" height="2" fill="#0b2239"/>
+  <text x="80" y="150" fill="#55687c" font-family="Arial Narrow, Arial, sans-serif" font-size="24" letter-spacing="3">TRUST THE SIGNAL · SOLANA DESK</text>
+  <text x="80" y="260" fill="#0b2239" font-family="Arial, Helvetica, sans-serif" font-size="92">Can you get out?</text>
+  <text x="80" y="340" fill="#34475b" font-family="Arial, Helvetica, sans-serif" font-size="34">The exit test for tokenised assets on Solana:</text>
+  <text x="80" y="390" fill="#34475b" font-family="Arial, Helvetica, sans-serif" font-size="34">how much of what is issued sits in a pool.</text>
+  <text x="80" y="520" fill="#1e6fd9" font-family="Arial, Helvetica, sans-serif" font-size="30">Tokenised is not the same as tradeable.</text>
+  <text x="80" y="570" fill="#0b4a8f" font-family="Arial, Helvetica, sans-serif" font-size="22">CoinGecko API · GeckoTerminal · Solana mainnet. Not an offer.</text>
 </svg>

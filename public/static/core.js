@@ -854,3 +854,108 @@ export async function readDesk(cfg, onFirstPass) {
   desk.failures = [...new Set(desk.failures)];
   return desk;
 }
+
+// ---------------------------------------------------------------- Wallet check (read-only)
+
+const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PQnso2JMztpx2B"];
+const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+export function b58decode(str) {
+  let n = 0n;
+  for (const ch of str) {
+    const i = B58.indexOf(ch);
+    if (i < 0) throw new Error("That is not a Solana address.");
+    n = n * 58n + BigInt(i);
+  }
+  const out = [];
+  while (n > 0n) { out.unshift(Number(n & 255n)); n >>= 8n; }
+  for (const ch of str) { if (ch !== "1") break; out.unshift(0); }
+  return Uint8Array.from(out);
+}
+
+export function b58encode(bytes) {
+  let n = 0n;
+  for (const b of bytes) n = (n << 8n) + BigInt(b);
+  let out = "";
+  while (n > 0n) { out = B58[Number(n % 58n)] + out; n /= 58n; }
+  for (const b of bytes) { if (b !== 0) break; out = "1" + out; }
+  return out;
+}
+
+const P = 2n ** 255n - 19n;
+const modp = (x) => ((x % P) + P) % P;
+function powmod(b, e) {
+  let r = 1n;
+  b = modp(b);
+  while (e > 0n) { if (e & 1n) r = (r * b) % P; b = (b * b) % P; e >>= 1n; }
+  return r;
+}
+const D = modp(-121665n * powmod(121666n, P - 2n));
+
+/** True when 32 bytes decode to a point on ed25519; program-derived addresses must not. */
+export function onCurve(bytes) {
+  let y = 0n;
+  for (let i = 31; i >= 0; i -= 1) y = (y << 8n) + BigInt(i === 31 ? bytes[i] & 0x7f : bytes[i]);
+  if (y >= P) return false;
+  const y2 = (y * y) % P;
+  const x2 = modp((y2 - 1n) * powmod(D * y2 + 1n, P - 2n));
+  if (x2 === 0n) return (bytes[31] & 0x80) === 0;
+  return powmod(x2, (P - 1n) / 2n) === 1n;
+}
+
+async function sha256(parts) {
+  const len = parts.reduce((n, p) => n + p.length, 0);
+  const buf = new Uint8Array(len);
+  let o = 0;
+  for (const p of parts) { buf.set(p, o); o += p.length; }
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+}
+
+/** The associated token account of owner for mint under a token program. */
+export async function associatedTokenAddress(owner, mint, tokenProgram) {
+  const seeds = [b58decode(owner), b58decode(tokenProgram), b58decode(mint)];
+  const program = b58decode(ATA_PROGRAM);
+  const tag = new TextEncoder().encode("ProgramDerivedAddress");
+  for (let bump = 255; bump >= 0; bump -= 1) {
+    const h = await sha256([...seeds, Uint8Array.of(bump), program, tag]);
+    if (!onCurve(h)) return b58encode(h);
+  }
+  throw new Error("No associated token address.");
+}
+
+/** Sums a wallet's balances of the desk's mints. Read-only: derives each associated token account, then one getMultipleAccounts. */
+export async function readWalletHoldings(owner, cfg) {
+  const address = String(owner || "").trim();
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address) || b58decode(address).length !== 32) throw new Error("That is not a Solana address.");
+  const wanted = [];
+  for (const a of ASSETS) for (const prog of TOKEN_PROGRAMS) wanted.push({ asset: a, ata: await associatedTokenAddress(address, a.mint, prog) });
+  const calls = [];
+  for (let i = 0; i < wanted.length; i += 10) calls.push({ method: "getMultipleAccounts", params: [wanted.slice(i, i + 10).map((w) => w.ata), { encoding: "jsonParsed", commitment: "confirmed" }] });
+  const values = [];
+  for (const call of calls) {
+    const list = await rpc([call], cfg, { retry: true });
+    const v = list[0]?.result?.value;
+    if (!Array.isArray(v)) throw new Error("Solana RPC did not return the token accounts for this address.");
+    values.push(...v);
+  }
+  const totals = new Map();
+  values.forEach((acc, i) => {
+    const info = acc?.data?.parsed?.info;
+    const amount = Number(info?.tokenAmount?.uiAmountString);
+    if (info?.mint !== wanted[i].asset.mint || !Number.isFinite(amount) || amount <= 0) return;
+    totals.set(wanted[i].asset.slug, (totals.get(wanted[i].asset.slug) || 0) + amount);
+  });
+  return ASSETS.filter((a) => totals.has(a.slug)).map((a) => ({ asset: a, amount: totals.get(a.slug) }));
+}
+
+/** Prices a wallet's holdings and runs the size check on each against its Solana pools. */
+export function walletExit(holdings, desk) {
+  const assets = Array.isArray(desk?.assets) ? desk.assets : [];
+  const bySlug = new Map(assets.map((r) => [r.slug, r]));
+  return holdings.map((h) => {
+    const r = bySlug.get(h.asset.slug);
+    const usd = isNum(r?.priceUsd) ? h.amount * r.priceUsd : null;
+    return { ...h, usd, check: usd == null ? { band: "unread", share: null, text: "Price was not returned on this read." } : sizeCheck(usd, r) };
+  }).sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
+}

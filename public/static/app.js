@@ -5,7 +5,7 @@ import {
   ASSETS, SECTIONS, NOT_RETURNED, browserConfig, readDesk, readChart, hasFigures, hasSupply, zeroSupply,
   fmtWhen, fmtDay, fmtUsd, fmtUnits, fmtPct, fmtBp, fmtShare, fmtCount, toUnits, valueAt, gapBp, topShare, tone, programLabel,
   normalizeChartDays, deskBrief, citation, fmtCiteWhen, issuerForAsset, issuerLabel, issuerBySlug, assetsForIssuer,
-  exitRows, exitBrief, fmtPer100, fmtTimes, sizeCheck, readTokenPools, isNum, THIN_COVER,
+  exitRows, exitBrief, fmtPer100, fmtTimes, sizeCheck, readTokenPools, isNum, THIN_COVER, readWalletHoldings, walletExit,
 } from "./core.js";
 
 const READ_KEY = "tts-desk-read-v3";
@@ -359,14 +359,9 @@ function coverSub(ex) {
 }
 
 /** 100 squares, one per US$1 in issue. The filled part is the dollars that sit in Solana pools. */
-function dollarGrid(cover, label) {
-  const filled = isNum(cover) ? Math.max(0, Math.min(100, cover * 100)) : 0;
-  const cells = [];
-  for (let i = 0; i < 100; i += 1) {
-    const part = Math.max(0, Math.min(1, filled - i));
-    cells.push(part >= 1 ? '<i class="on"></i>' : part > 0 ? '<i class="on" style="--p:' + Math.round(part * 100) + '%"></i>' : "<i></i>");
-  }
-  return '<div class="grid100" role="img" aria-label="' + esc(label) + '">' + cells.join("") + "</div>";
+function dollarGrid(cover, label, small) {
+  const pct = isNum(cover) ? Math.max(0, Math.min(100, cover * 100)) : 0;
+  return '<div class="tank' + (small ? " tank-sm" : "") + '" role="img" aria-label="' + esc(label) + '"><span class="water" style="--h:' + pct.toFixed(2) + '%"></span></div>';
 }
 
 function exitHero(brief) {
@@ -375,11 +370,11 @@ function exitHero(brief) {
   const figure = fmtPer100(equity.cover).replace(" per US$100", "");
   const thin = brief.thinnest ? brief.thinnest.asset.symbol + " " + fmtPer100(brief.thinnest.cover) : NOT_RETURNED;
   const none = brief.noPool.length ? brief.noPool.map((x) => x.asset.symbol).join(", ") + " · " + fmtUsd(brief.noPoolValue, true) : "None on this read";
-  return '<section class="hero" aria-label="The exit test in one figure"><div class="hero-num"><p class="kicker">Live · Solana mainnet × CoinGecko</p><strong>' + esc(figure) + '</strong><span>of every <b>US$100</b> of tokenised stocks issued on Solana sits in a Solana pool you could sell into.</span>' +
+  return '<section class="hero" aria-label="The exit test in one figure"><div class="hero-num"><p class="kicker">Live from Solana mainnet and CoinGecko</p><strong>' + esc(figure) + '</strong><span>of every <b>US$100</b> of tokenised stocks issued on Solana sits in a Solana pool you could sell into.</span>' +
     '<dl class="hero-stats"><div><dt>Thinnest</dt><dd>' + esc(thin) + '</dd></div><div><dt>No Solana pool</dt><dd>' + esc(none) + '</dd></div><div><dt>Read</dt><dd>' + esc(brief.when) + "</dd></div></dl>" +
-    '<p class="hero-cta"><a href="#exit-title">Test your position ↓</a></p></div>' +
-    '<div class="hero-grid">' + dollarGrid(equity.cover, figure + " of US$100 in Solana pools") +
-    '<p class="hero-key"><span class="key on"></span> In Solana pools <span class="key"></span> Issued, nothing to sell into</p></div></section>';
+    '<p class="hero-cta"><a href="#wallet">Check my wallet</a><a class="alt" href="#exit-title">Try a position size</a></p></div>' +
+    '<div class="hero-grid"><p class="tank-top">Tank = US$100 of tokenised stocks issued</p>' + dollarGrid(equity.cover, figure + " of US$100 in Solana pools") +
+    '<p class="tank-scale"><span>Empty</span><span>Water = what sits in Solana pools</span></p></div></section>';
 }
 
 function howToRead() {
@@ -391,10 +386,54 @@ function howToRead() {
   return '<ol class="howto" aria-label="How to read this desk">' + steps.map(([n, t, d]) => '<li><b>' + n + "</b><strong>" + t + "</strong><span>" + d + "</span></li>").join("") + "</ol>";
 }
 
+let walletState = { status: "idle", address: "", rows: [], error: "" };
+
+function walletSection() {
+  return '<section class="wallet" id="wallet" aria-labelledby="wallet-title"><div class="wallet-copy"><h2 id="wallet-title">Check my wallet</h2>' +
+    "<p>Connect a wallet or paste any Solana address. The desk finds the tokenised stocks, treasuries and dollars it holds and tells you, for each one, how big the position is next to the Solana pool you would sell into.</p>" +
+    '<p class="quiet">Read-only. Nothing is signed and no transaction is asked for. The address goes to a public Solana RPC, nowhere else.</p></div>' +
+    '<div class="wallet-act"><div class="wallet-btns"><button type="button" class="primary" data-wallet="phantom">Connect Phantom</button><button type="button" data-wallet="solflare">Connect Solflare</button></div>' +
+    '<form id="wallet-form" class="wallet-form"><label for="wallet-input">Or paste an address</label><div><input id="wallet-input" name="address" autocomplete="off" spellcheck="false" placeholder="Solana address"><button type="submit">Check</button></div></form>' +
+    '<div id="wallet-out" aria-live="polite"></div></div></section>';
+}
+
+function paintWallet() {
+  const out = document.getElementById("wallet-out");
+  if (!out) return;
+  out.replaceChildren();
+  const s = walletState;
+  if (s.status === "idle") return;
+  if (s.status === "reading") { out.append(el("p", "Reading " + short(s.address) + " on Solana mainnet.", "quiet")); return; }
+  if (s.status === "error") { out.append(el("p", s.error, "wallet-err")); return; }
+  const head = el("p", short(s.address) + (s.rows.length ? " holds " + s.rows.length + " asset" + (s.rows.length > 1 ? "s" : "") + " tracked on this desk." : " holds none of the assets tracked on this desk."), "wallet-head");
+  out.append(head);
+  if (!s.rows.length) return;
+  const list = el("ol", null, "wallet-list");
+  for (const r of s.rows) {
+    const li = document.createElement("li");
+    li.dataset.band = r.check.band;
+    const a = el("a", r.asset.symbol);
+    a.href = "/asset/" + r.asset.slug;
+    const top = el("span", null, "w-top");
+    top.append(a, el("strong", r.usd == null ? NOT_RETURNED : fmtUsd(r.usd, true)));
+    const verdict = el("span", WALLET_WORD[r.check.band] || "", "w-verdict");
+    const detail = el("span", r.check.share == null ? r.check.text : fmtUsd(r.usd, true) + " is " + smallShare(r.check.share) + " of everything in its Solana pools.", "w-detail");
+    li.append(top, verdict, detail);
+    list.append(li);
+  }
+  out.append(list);
+}
+
+const WALLET_WORD = { small: "You can get out", moderate: "Mostly fine", visible: "You would move the price", heavy: "Hard to get out", larger: "You cannot get out on Solana", "no-pool": "No Solana exit", unread: "Not read" };
+
+function short(addr) {
+  return addr.length > 12 ? addr.slice(0, 4) + "…" + addr.slice(-4) : addr;
+}
+
 function exitPanel(desk) {
   const brief = exitBrief(desk);
   if (!brief.rows.length) return '<section class="exit" aria-labelledby="exit-title"><p class="kicker" id="exit-title">The exit test</p><p class="reading">' + esc(brief.reading) + "</p></section>";
-  const cards = brief.groups.map((g) => "<li><span>" + esc(g.label) + "</span><strong>" + esc(g.cover == null ? NOT_RETURNED : fmtPer100(g.cover).replace(" per US$100", "")) + "</strong>" + (g.cover == null ? "" : dollarGrid(g.cover, g.label + ": " + fmtPer100(g.cover))) + "<span>" +
+  const cards = brief.groups.map((g) => "<li><span>" + esc(g.label) + "</span><strong>" + esc(g.cover == null ? NOT_RETURNED : fmtPer100(g.cover).replace(" per US$100", "")) + "</strong>" + (g.cover == null ? "" : dollarGrid(g.cover, g.label + ": " + fmtPer100(g.cover), true)) + "<span>" +
     esc(g.cover == null ? "No asset in this section returned all three figures." : "in Solana pools per US$100 in issue. " + fmtUsd(g.reserve, true) + " of reserve against " + fmtUsd(g.value, true) + " on Solana, " + g.count + " assets.") + "</span>" +
     (g.cover == null ? "" : citeButton(citation({ figure: g.label + " on Solana: " + fmtPer100(g.cover) + " in issue sat in Solana pools", sources: ["CoinGecko", "GeckoTerminal", "Solana mainnet"], when: brief.when, url: pageUrl("/") }))) + "</li>").join("");
   const max = Math.max(...brief.rows.map((x) => x.cover), 0);
@@ -407,7 +446,7 @@ function exitPanel(desk) {
       '<span class="bar" role="img" aria-label="' + esc(x.asset.symbol + ": " + figure) + '"><span style="width:' + width.toFixed(1) + '%"></span></span>' +
       '<span class="sub">' + esc(fmtUsd(x.value, true) + " on Solana. " + poolLine(x)) + "</span>" + sizeLine(x, r) + "</li>";
   }).join("");
-  return '<section class="exit" aria-labelledby="exit-title"><p class="kicker" id="exit-title">The exit test · auto-generated</p>' +
+  return '<section class="exit" aria-labelledby="exit-title"><p class="kicker" id="exit-title">Every asset, ranked by how thin its pool is</p>' +
     "<h2>Tokenised is not the same as tradeable</h2>" +
     '<p class="reading">' + esc(brief.reading) + "</p>" +
     '<ul class="facts">' + cards + "</ul>" +
@@ -636,9 +675,10 @@ function deskPage(desk, source) {
     '<li><span>Biggest 24h move</span><strong>' + esc(brief.moverText) + '</strong><span>CoinGecko. A move of ' + MOVER_PCT + '% or more is marked on the table.</span>' + citeButton(citation({ figure: "Largest 24 hour move: " + brief.moverText, sources: ["CoinGecko"], when: brief.when, url: pageUrl("/") })) + "</li>" +
     '<li><span>Data freshness</span><strong>' + esc(brief.when) + '</strong><span>UTC time of this read.</span>' + citeButton(citation({ figure: "Desk read at " + brief.when, sources: ["CoinGecko", "Solana mainnet", "GeckoTerminal"], when: brief.when, url: pageUrl("/") })) + "</li></ul>" +
     '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
-  const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Solana · Tokenisation</p><h1>Can you get out?</h1>' +
+  const main = '<main class="wrap" id="content" data-read="' + source + '"><h1>Can you get out?</h1>' +
     exitHero(exitBrief(desk)) +
     howToRead() +
+    walletSection() +
     '<p class="lede">Tokenised stocks, treasuries and dollars on Solana are sold as liquid. This desk checks how much of each one actually sits in Solana pools, so you can size the exit before the entry.</p>' +
     exitPanel(desk) +
     summary +
@@ -974,6 +1014,7 @@ async function start() {
       if (page === "desk") {
         mount(deskPage(current.desk, current.source));
         applyFilter();
+        paintWallet();
       } else if (page === "note") mount(notePage(current.desk, current.source));
       else if (page === "issuer" && issuerRow) mount(issuerPage(issuerRow, current.desk, current.source));
       else if (page === "embed-desk") mount(embedDeskPage(current.desk));
@@ -1027,7 +1068,45 @@ async function start() {
     document.querySelectorAll("[data-days]").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.days) === chartDays ? "true" : "false"));
   };
 
+  const checkWallet = async (address) => {
+    walletState = { status: "reading", address, rows: [], error: "" };
+    paintWallet();
+    try {
+      const holdings = await readWalletHoldings(address, browserConfig());
+      walletState = { status: "done", address, rows: walletExit(holdings, current?.desk), error: "" };
+    } catch (err) {
+      walletState = { status: "error", address, rows: [], error: (err instanceof Error ? err.message : "The wallet read failed.") + " Try again in a minute, or paste the address." };
+    }
+    paintWallet();
+  };
+
+  document.addEventListener("submit", (e) => {
+    if (e.target?.id !== "wallet-form") return;
+    e.preventDefault();
+    const input = document.getElementById("wallet-input");
+    checkWallet(String(input?.value || "").trim()).catch(console.error);
+  });
+
   document.addEventListener("click", async (e) => {
+    const walletBtn = e.target.closest("[data-wallet]");
+    if (walletBtn) {
+      const kind = walletBtn.dataset.wallet;
+      const provider = kind === "solflare" ? globalThis.solflare : globalThis.phantom?.solana || (globalThis.solana?.isPhantom ? globalThis.solana : null);
+      if (!provider?.connect) {
+        walletState = { status: "error", address: "", rows: [], error: (kind === "solflare" ? "Solflare" : "Phantom") + " was not found in this browser. Paste the address instead." };
+        paintWallet();
+        return;
+      }
+      try {
+        const resp = await provider.connect();
+        const key = resp?.publicKey || provider.publicKey;
+        await checkWallet(String(key?.toString?.() || ""));
+      } catch {
+        walletState = { status: "error", address: "", rows: [], error: "The wallet did not connect. Nothing was read." };
+        paintWallet();
+      }
+      return;
+    }
     const daysBtn = e.target.closest("[data-days]");
     if (daysBtn && asset) {
       chartDays = normalizeChartDays(daysBtn.dataset.days);
