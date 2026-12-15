@@ -358,10 +358,34 @@ function coverSub(ex) {
   return "Reserve " + fmtUsd(ex.reserve, true) + (ex.volume == null ? "" : ". 24h volume " + fmtUsd(ex.volume, true));
 }
 
+/** 100 squares, one per US$1 in issue. The filled part is the dollars that sit in Solana pools. */
+function dollarGrid(cover, label) {
+  const filled = isNum(cover) ? Math.max(0, Math.min(100, cover * 100)) : 0;
+  const cells = [];
+  for (let i = 0; i < 100; i += 1) {
+    const part = Math.max(0, Math.min(1, filled - i));
+    cells.push(part >= 1 ? '<i class="on"></i>' : part > 0 ? '<i class="on" style="--p:' + Math.round(part * 100) + '%"></i>' : "<i></i>");
+  }
+  return '<div class="grid100" role="img" aria-label="' + esc(label) + '">' + cells.join("") + "</div>";
+}
+
+function exitHero(brief) {
+  const equity = brief.groups.find((g) => g.id === "equity");
+  if (equity?.cover == null) return "";
+  const figure = fmtPer100(equity.cover).replace(" per US$100", "");
+  const thin = brief.thinnest ? brief.thinnest.asset.symbol + " " + fmtPer100(brief.thinnest.cover) : NOT_RETURNED;
+  const none = brief.noPool.length ? brief.noPool.map((x) => x.asset.symbol).join(", ") + " · " + fmtUsd(brief.noPoolValue, true) : "None on this read";
+  return '<section class="hero" aria-label="The exit test in one figure"><div class="hero-num"><p class="kicker">Live · Solana mainnet × CoinGecko</p><strong>' + esc(figure) + '</strong><span>of every <b>US$100</b> of tokenised stocks issued on Solana sits in a Solana pool you could sell into.</span>' +
+    '<dl class="hero-stats"><div><dt>Thinnest</dt><dd>' + esc(thin) + '</dd></div><div><dt>No Solana pool</dt><dd>' + esc(none) + '</dd></div><div><dt>Read</dt><dd>' + esc(brief.when) + "</dd></div></dl>" +
+    '<p class="hero-cta"><a href="#exit-title">Test your position ↓</a></p></div>' +
+    '<div class="hero-grid">' + dollarGrid(equity.cover, figure + " of US$100 in Solana pools") +
+    '<p class="hero-key"><span class="key on"></span> In Solana pools <span class="key"></span> Issued, nothing to sell into</p></div></section>';
+}
+
 function exitPanel(desk) {
   const brief = exitBrief(desk);
   if (!brief.rows.length) return '<section class="exit" aria-labelledby="exit-title"><p class="kicker" id="exit-title">The exit test</p><p class="reading">' + esc(brief.reading) + "</p></section>";
-  const cards = brief.groups.map((g) => "<li><span>" + esc(g.label) + "</span><strong>" + esc(g.cover == null ? NOT_RETURNED : fmtPer100(g.cover).replace(" per US$100", "")) + "</strong><span>" +
+  const cards = brief.groups.map((g) => "<li><span>" + esc(g.label) + "</span><strong>" + esc(g.cover == null ? NOT_RETURNED : fmtPer100(g.cover).replace(" per US$100", "")) + "</strong>" + (g.cover == null ? "" : dollarGrid(g.cover, g.label + ": " + fmtPer100(g.cover))) + "<span>" +
     esc(g.cover == null ? "No asset in this section returned all three figures." : "in Solana pools per US$100 in issue. " + fmtUsd(g.reserve, true) + " of reserve against " + fmtUsd(g.value, true) + " on Solana, " + g.count + " assets.") + "</span>" +
     (g.cover == null ? "" : citeButton(citation({ figure: g.label + " on Solana: " + fmtPer100(g.cover) + " in issue sat in Solana pools", sources: ["CoinGecko", "GeckoTerminal", "Solana mainnet"], when: brief.when, url: pageUrl("/") }))) + "</li>").join("");
   const max = Math.max(...brief.rows.map((x) => x.cover), 0);
@@ -604,7 +628,8 @@ function deskPage(desk, source) {
     '<li><span>Data freshness</span><strong>' + esc(brief.when) + '</strong><span>UTC time of this read.</span>' + citeButton(citation({ figure: "Desk read at " + brief.when, sources: ["CoinGecko", "Solana mainnet", "GeckoTerminal"], when: brief.when, url: pageUrl("/") })) + "</li></ul>" +
     '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
   const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Solana · Tokenisation</p><h1>Can you get out?</h1>' +
-    '<p class="lede">The Solana Tokenisation Desk checks how much of each tokenised treasury, equity and stablecoin in issue on Solana actually sits in Solana pools, so a holder, a treasurer or a writer can size the exit before the entry. Supply is read from Solana mainnet, prices and pool reserves from CoinGecko. When a source is silent, the page says so.</p>' +
+    exitHero(exitBrief(desk)) +
+    '<p class="lede">Tokenised stocks, treasuries and dollars on Solana are sold as liquid. This desk checks how much of each one actually sits in Solana pools, so you can size the exit before the entry.</p>' +
     exitPanel(desk) +
     summary +
     '<ul class="facts">' +
