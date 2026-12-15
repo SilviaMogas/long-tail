@@ -778,3 +778,36 @@ body.embed h1 {
     grid-template-columns:1fr 1fr;
   }
 }
+.howto {
+  list-style:none;
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:1rem;
+  margin:1.4rem 0 1.6rem;
+  padding:0;
+}
+.howto li {
+  border-top:3px solid var(--ink);
+  padding-top:.7rem;
+  display:grid;
+  gap:.25rem;
+}
+.howto b {
+  font-family:var(--meta);
+  color:#d63a3a;
+  font-size:.8rem;
+  letter-spacing:.08em;
+}
+.howto strong {
+  font-size:1.05rem;
+}
+.howto span {
+  color:var(--muted,#5b5650);
+  font-size:.92rem;
+  line-height:1.45;
+}
+@media (max-width:760px) {
+  .howto {
+    grid-template-columns:1fr;
+  }
+}

@@ -382,6 +382,15 @@ function exitHero(brief) {
     '<p class="hero-key"><span class="key on"></span> In Solana pools <span class="key"></span> Issued, nothing to sell into</p></div></section>';
 }
 
+function howToRead() {
+  const steps = [
+    ["1", "Pick an asset", "Tokenised Apple, Nvidia, a treasury fund or a dollar, as issued on Solana."],
+    ["2", "See what is in the pools", "Out of every US$100 issued, how many dollars sit in Solana trading pools today."],
+    ["3", "Test your size", "Type what you hold. The desk shows how big that is next to the pool you would sell into."],
+  ];
+  return '<ol class="howto" aria-label="How to read this desk">' + steps.map(([n, t, d]) => '<li><b>' + n + "</b><strong>" + t + "</strong><span>" + d + "</span></li>").join("") + "</ol>";
+}
+
 function exitPanel(desk) {
   const brief = exitBrief(desk);
   if (!brief.rows.length) return '<section class="exit" aria-labelledby="exit-title"><p class="kicker" id="exit-title">The exit test</p><p class="reading">' + esc(brief.reading) + "</p></section>";
@@ -629,6 +638,7 @@ function deskPage(desk, source) {
     '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
   const main = '<main class="wrap" id="content" data-read="' + source + '"><p class="kicker">Solana · Tokenisation</p><h1>Can you get out?</h1>' +
     exitHero(exitBrief(desk)) +
+    howToRead() +
     '<p class="lede">Tokenised stocks, treasuries and dollars on Solana are sold as liquid. This desk checks how much of each one actually sits in Solana pools, so you can size the exit before the entry.</p>' +
     exitPanel(desk) +
     summary +
