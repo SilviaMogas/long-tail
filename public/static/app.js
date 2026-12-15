@@ -403,11 +403,12 @@ function whoSection() {
 function tickerTape(desk) {
   const rows = (desk?.assets || []).filter((r) => isNum(r.priceUsd) && isNum(r.change24h));
   if (rows.length < 3) return "";
+  const sym = (slug) => ASSETS.find((a) => a.slug === slug)?.symbol || slug.toUpperCase();
   const item = (r) => {
     const up = r.change24h >= 0;
     const cls = up ? "up" : "down";
     const arrow = up ? "\u25B2" : "\u25BC";
-    return '<span class="tape-item"><b>' + esc(r.symbol) + "</b> " + esc(fmtUsd(r.priceUsd)) + ' <span class="' + cls + '">' + arrow + " " + esc(fmtPct(r.change24h)) + "</span></span>";
+    return '<span class="tape-item"><b>' + esc(sym(r.slug)) + "</b> " + esc(fmtUsd(r.priceUsd)) + ' <span class="' + cls + '">' + arrow + " " + esc(fmtPct(r.change24h)) + "</span></span>";
   };
   const strip = rows.map(item).join('<span class="tape-sep">\u00B7</span>');
   const when = fmtCiteWhen(desk?.fetchedAt);
@@ -429,7 +430,9 @@ function wallStreetSection(desk) {
     '<div class="ws-table-wrap"><table class="ws-table"><thead><tr><th>Asset</th><th>Issued on Solana</th><th>Exit inside 2% impact</th><th>Exit inside 5% impact</th></tr></thead><tbody>' +
     rows.map(line).join("") +
     "</tbody></table></div>" +
-    (thinnest ? '<p class="ws-note">The thinnest door on the desk: a holder of <b>' + esc(thinnest.asset.symbol) + "</b> can sell about <b>" + esc(thinnest.cap5 != null ? fmtUsd(thinnest.cap5, true) : "nothing") + '</b> before the constant-product price moves five cents in the dollar. For comparison, a mid-cap US equity typically absorbs seven figures inside that band.</p>' : "") +
+    (thinnest ? '<p class="ws-note">The thinnest door on the desk: ' + (thinnest.noPool
+      ? '<b>' + esc(thinnest.asset.symbol) + '</b> has no Solana pool at all — a holder cannot sell on-chain at any size. The exit is the issuer, at the issuer&#39;s pace.'
+      : 'a holder of <b>' + esc(thinnest.asset.symbol) + '</b> can sell about <b>' + esc(thinnest.cap5 != null && thinnest.cap5 > 0 ? fmtUsd(thinnest.cap5, true) : "next to nothing") + '</b> before the constant-product price moves five cents in the dollar.') + ' For comparison, a mid-cap US equity typically absorbs seven figures inside that band.</p>' : "") +
     '<p class="quiet">Method: constant-product pool maths on the aggregated Solana pool reserves from GeckoTerminal, reserves assumed split evenly, before fees and routing. Concentrated liquidity can deepen the band; thin tails can worsen it. This is the arithmetic floor of the exit, not a quote, and not investment advice.</p></section>';
 }
 
