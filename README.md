@@ -150,6 +150,7 @@ Neither is required. The desk runs without them.
 | Variable | Used for |
 | --- | --- |
 | `COINGECKO_API_KEY` | A CoinGecko Demo key, sent only on the server fallback as `x-cg-demo-api-key`. Never to the browser, never to GeckoTerminal. A rejected key is retried without it. |
+| `COINGECKO_PRO_API_KEY` | A paid CoinGecko key (the hackathon Analyst plan). When set it wins over the Demo key: the server fallback calls `pro-api.coingecko.com` with `x-cg-pro-api-key`. Same rules: never to the browser, never to GeckoTerminal, and a rejected key is retried keyless on the public API. `/api/desk` reports `coinGeckoPlan` (`pro`, `demo` or `null`). |
 | `SOLANA_RPC_URL` | An https RPC for the server fallback only. The default is `https://api.mainnet-beta.solana.com`. A non-https value is ignored. |
 
 On Cloudflare: `npx wrangler secret put NAME`, or `.dev.vars` for local dev (see `.dev.vars.example`). The same two names, still optional, are listed in `.env.example` for a local `.env`. On Vercel: Project Settings → Environment Variables. Do not commit either value.

@@ -1,3 +1,4 @@
 # Copy to .dev.vars for local overrides. Both are optional.
 # COINGECKO_API_KEY=your-coingecko-demo-key
+# COINGECKO_PRO_API_KEY=your-coingecko-analyst-key
 # SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
