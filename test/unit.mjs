@@ -1,6 +1,6 @@
 // Offline checks of the asset list and the derived-figure maths. Run: npm test
 import assert from "node:assert/strict";
-import { ASSETS, SECTIONS, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays, ISSUERS, issuerBySlug, issuerLabel, citation, deskBrief, atomFeed, assetsForIssuer, poolCover, fmtPer100, poolTurnover, sizeCheck, exitRows, exitBrief, b58decode, b58encode, associatedTokenAddress, walletExit } from "../public/static/core.js";
+import { ASSETS, SECTIONS, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays, ISSUERS, issuerBySlug, issuerLabel, citation, deskBrief, atomFeed, assetsForIssuer, poolCover, fmtPer100, poolTurnover, sizeCheck, exitRows, exitBrief, b58decode, b58encode, associatedTokenAddress, walletExit, parseWire } from "../public/static/core.js";
 
 assert.equal(ASSETS.length, 13, "13 assets on the desk");
 assert.equal(new Set(ASSETS.map((a) => a.mint)).size, 13, "mints are unique");
@@ -105,4 +105,8 @@ const wx = walletExit([{ asset: usdcAsset, amount: 1000 }], { assets: [{ slug: u
 assert.equal(wx[0].usd, 1000);
 assert.equal(wx[0].check.band, "heavy");
 assert.equal(walletExit([{ asset: usdcAsset, amount: 5 }], { assets: [] })[0].check.band, "unread");
+const wire = parseWire('<rss><channel><item><title>A &amp; B</title><link>https://www.trustthesignal.media/insights/x</link><pubDate>Mon, 14 Dec 2026 10:00:00 GMT</pubDate></item><item><title>Off site</title><link>https://evil.test/x</link></item></channel></rss>');
+assert.equal(wire.length, 1);
+assert.equal(wire[0].title, "A & B");
+assert.equal(wire[0].date, "2026-12-14T10:00:00.000Z");
 console.log("unit: all checks passed");

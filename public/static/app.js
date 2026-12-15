@@ -386,6 +386,39 @@ function howToRead() {
   return '<ol class="howto" aria-label="How to read this desk">' + steps.map(([n, t, d]) => '<li><b>' + n + "</b><strong>" + t + "</strong><span>" + d + "</span></li>").join("") + "</ol>";
 }
 
+function wireSection(desk) {
+  const brief = exitBrief(desk);
+  const db = deskBrief(desk);
+  const lines = [];
+  if (brief.thinnest) lines.push(["Thinnest exit", brief.thinnest.asset.symbol + ": only " + fmtPer100(brief.thinnest.cover) + " issued has a Solana pool behind it."]);
+  if (brief.noPool.length) lines.push(["No exit on Solana", brief.noPool.map((x) => x.asset.symbol).join(", ") + ": " + fmtUsd(brief.noPoolValue, true) + " issued, zero Solana pools. The way out is the issuer, not a DEX."]);
+  const hot = brief.rows.filter((x) => isNum(x.turnover)).sort((a, b) => b.turnover - a.turnover)[0];
+  if (hot) lines.push(["Hottest pool", hot.asset.symbol + " pools traded " + fmtTimes(hot.turnover) + " their reserve in 24h."]);
+  if (db.mover) lines.push(["Biggest 24h move", db.moverText + " on CoinGecko."]);
+  if (brief.deepest && !brief.deepest.noPool) lines.push(["Deepest exit", brief.deepest.asset.symbol + ": " + fmtPer100(brief.deepest.cover) + " sits in Solana pools."]);
+  const chain = lines.map(([k, v]) => "<li><b>" + esc(k) + "</b><span>" + esc(v) + "</span></li>").join("");
+  return '<section class="wire" aria-labelledby="wire-title"><h2 id="wire-title">The wire</h2><p class="wire-lede">Market reporting from Trust the Signal next to what the chain is doing right now.</p><div class="wire-cols">' +
+    '<div><h3>Markets, from Trust the Signal</h3><ul class="wire-news" id="wire-news"><li class="quiet">Loading the latest pieces.</li></ul><p class="wire-more"><a href="https://www.trustthesignal.media">Read more on trustthesignal.media</a> or <a href="https://www.trustthesignal.media/newsletter">get The Signal Dispatch</a>.</p></div>' +
+    '<div><h3>On-chain, right now</h3><ul class="wire-chain">' + chain + '</ul><p class="quiet">Written by the page from this read (' + esc(brief.when) + "). Not a recommendation.</p></div></div></section>";
+}
+
+let wireItems = null;
+
+function paintWire() {
+  const list = document.getElementById("wire-news");
+  if (!list || wireItems == null) return;
+  list.replaceChildren();
+  if (!wireItems.length) { list.append(el("li", "The Trust the Signal feed did not answer. Open trustthesignal.media for the latest.", "quiet")); return; }
+  for (const it of wireItems) {
+    const li = document.createElement("li");
+    const a = el("a", it.title);
+    a.href = it.link;
+    li.append(a);
+    if (it.date) li.append(el("span", new Date(it.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), "sub"));
+    list.append(li);
+  }
+}
+
 let walletState = { status: "idle", address: "", rows: [], error: "" };
 
 function walletSection() {
@@ -679,6 +712,7 @@ function deskPage(desk, source) {
     exitHero(exitBrief(desk)) +
     howToRead() +
     walletSection() +
+    wireSection(desk) +
     '<p class="lede">Tokenised stocks, treasuries and dollars on Solana are sold as liquid. This desk checks how much of each one actually sits in Solana pools, so you can size the exit before the entry.</p>' +
     exitPanel(desk) +
     summary +
@@ -1015,6 +1049,7 @@ async function start() {
         mount(deskPage(current.desk, current.source));
         applyFilter();
         paintWallet();
+        paintWire();
       } else if (page === "note") mount(notePage(current.desk, current.source));
       else if (page === "issuer" && issuerRow) mount(issuerPage(issuerRow, current.desk, current.source));
       else if (page === "embed-desk") mount(embedDeskPage(current.desk));
@@ -1067,6 +1102,13 @@ async function start() {
     slot.innerHTML = chart(points || [], chartDays, spreadSentence(asset, readFor(current.desk, asset)));
     document.querySelectorAll("[data-days]").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.days) === chartDays ? "true" : "false"));
   };
+
+  if (page === "desk") {
+    fetch("/api/wire").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((items) => {
+      wireItems = Array.isArray(items) ? items.filter((x) => typeof x?.title === "string" && /^https:\/\/www\.trustthesignal\.media\//.test(x?.link)) : [];
+      paintWire();
+    });
+  }
 
   const checkWallet = async (address) => {
     walletState = { status: "reading", address, rows: [], error: "" };

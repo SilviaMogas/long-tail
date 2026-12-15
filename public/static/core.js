@@ -959,3 +959,35 @@ export function walletExit(holdings, desk) {
     return { ...h, usd, check: usd == null ? { band: "unread", share: null, text: "Price was not returned on this read." } : sizeCheck(usd, r) };
   }).sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
 }
+
+// ---------------------------------------------------------------- The wire (Trust the Signal headlines)
+
+export const WIRE_FEED_URL = "https://www.trustthesignal.media/feed.xml";
+
+function decodeXml(text) {
+  return text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&").trim();
+}
+
+/** Headlines from the Trust the Signal RSS feed. Only links on trustthesignal.media are kept. */
+export function parseWire(xml, limit = 6) {
+  const items = [];
+  for (const m of String(xml || "").matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const pick = (tag) => {
+      const x = new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">").exec(m[1]);
+      return x ? decodeXml(x[1]) : "";
+    };
+    const title = pick("title");
+    const link = pick("link");
+    if (!title || !/^https:\/\/www\.trustthesignal\.media\//.test(link)) continue;
+    const t = Date.parse(pick("pubDate"));
+    items.push({ title, link, date: Number.isFinite(t) ? new Date(t).toISOString() : null });
+    if (items.length >= limit) break;
+  }
+  return items;
+}
+
+export async function readWire() {
+  const res = await fetch(WIRE_FEED_URL, { headers: { Accept: "application/rss+xml, application/xml", "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error("Feed returned " + res.status + ".");
+  return parseWire(await res.text());
+}

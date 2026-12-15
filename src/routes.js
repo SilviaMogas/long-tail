@@ -6,7 +6,7 @@
 //   GET /api/pools/{slug}  the Solana pools GeckoTerminal lists for one desk asset
 // Static files in ./public (CSS, browser JS, icon) are served beside this handler:
 // Workers Static Assets on Cloudflare, and the Vercel output directory on Vercel.
-import { ASSETS, readDesk, readChart, readTokenPools, serverConfig, normalizeChartDays, issuerBySlug, issuerLabel, atomFeed } from "../public/static/core.js";
+import { ASSETS, readDesk, readChart, readTokenPools, readWire, serverConfig, normalizeChartDays, issuerBySlug, issuerLabel, atomFeed } from "../public/static/core.js";
 
 const SITE = "Solana Tokenisation Desk";
 const DESCRIPTION = "Tokenised is not the same as tradeable. The exit test: how much of each tokenised treasury, equity and stablecoin in issue on Solana sits in Solana pools, from CoinGecko data and Solana on-chain supply.";
@@ -160,6 +160,17 @@ export async function handleRequest(request, env) {
       const key = "desk:" + cacheKey([env?.SOLANA_RPC_URL || "", env?.COINGECKO_API_KEY || ""]);
       const desk = await cached(key, 90000, () => readDesk(cfg));
       return json(desk);
+    }
+    if (path === "/api/wire") {
+      try {
+        return json(await cached("wire", 600000, async () => {
+          const list = await readWire();
+          if (!list.length) throw new Error("empty wire");
+          return list;
+        }));
+      } catch {
+        return json([]);
+      }
     }
     const poolsMatch = /^\/api\/pools\/([a-z0-9-]+)$/.exec(path);
     if (poolsMatch) {
