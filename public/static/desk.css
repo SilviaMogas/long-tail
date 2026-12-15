@@ -1032,3 +1032,72 @@ body.embed h1 {
     grid-template-columns:1fr;
   }
 }
+.riskmap {
+  margin:0 0 2.4rem;
+}
+.riskmap h2 {
+  font-stretch:75%;
+  font-variation-settings:"wdth" 75;
+  font-weight:800;
+  font-size:clamp(2rem,4vw,3rem);
+}
+.map-box {
+  background:var(--bg-raised);
+  border:1px solid var(--line);
+  border-radius:4px;
+  padding:.6rem;
+  overflow-x:auto;
+}
+.map-box svg {
+  width:100%;
+  min-width:560px;
+  height:auto;
+  display:block;
+  font-family:var(--sans);
+}
+.z-danger {
+  fill:#fbe3e0;
+}
+.z-thin {
+  fill:#fdf2dc;
+}
+.z-ok {
+  fill:#e3f0e6;
+}
+.z-deep {
+  fill:#e6eef8;
+}
+.riskmap .axis {
+  stroke:var(--ink);
+  stroke-width:1.5;
+}
+.zlabel {
+  fill:var(--muted);
+  font-size:14px;
+  font-weight:700;
+}
+.tick,.axis-t {
+  fill:var(--faint);
+  font-size:13px;
+}
+.dot circle {
+  fill:var(--water);
+  stroke:#fff;
+  stroke-width:2;
+}
+.dot text {
+  paint-order:stroke;
+  stroke:#fff;
+  stroke-width:4px;
+  stroke-linejoin:round;
+  fill:var(--ink);
+  font-size:14px;
+  font-weight:700;
+}
+.dot.danger circle {
+  fill:var(--red);
+}
+.riskmap a:hover .dot circle,.riskmap a:focus-visible .dot circle {
+  stroke:var(--ink);
+  stroke-width:3;
+}

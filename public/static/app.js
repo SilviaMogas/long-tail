@@ -391,6 +391,43 @@ function howToRead() {
   return '<ol class="howto" aria-label="How to read this desk">' + steps.map(([n, t, d]) => '<li><b>' + n + "</b><strong>" + t + "</strong><span>" + d + "</span></li>").join("") + "</ol>";
 }
 
+function riskMap(desk) {
+  const bySlug = new Map((desk?.assets || []).map((r) => [r.slug, r]));
+  const pts = exitRows(desk).map((x) => ({ x, ch: bySlug.get(x.asset.slug)?.change24h })).filter((p) => p.x.asset.group !== "stablecoin" && !p.x.zero && isNum(p.ch) && (p.x.noPool || isNum(p.x.cover)));
+  if (pts.length < 3) return "";
+  const W = 900, H = 440, L = 70, R = 20, T = 30, B = 50;
+  const lo = Math.log10(0.001), hi = Math.log10(0.2);
+  const maxCh = Math.max(2, ...pts.map((p) => Math.abs(p.ch))) * 1.15;
+  const xOf = (p) => (p.x.noPool || p.x.cover <= 0.001 ? L + 12 : L + ((Math.log10(Math.min(p.x.cover, 0.2)) - lo) / (hi - lo)) * (W - L - R));
+  const yOf = (ch) => T + ((maxCh - ch) / (2 * maxCh)) * (H - T - B);
+  const midX = L + ((Math.log10(THIN_COVER) - lo) / (hi - lo)) * (W - L - R);
+  const midY = yOf(0);
+  const zone = (x, y, w, h, cls) => '<rect class="' + cls + '" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '"/>';
+  const label = (x, y, t, anchor) => '<text class="zlabel" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="' + anchor + '">' + esc(t) + "</text>";
+  const placed = [];
+  const dots = pts.map((p) => ({ p, cx: xOf(p), cy: yOf(p.ch) })).sort((a, b) => a.cy - b.cy).map(({ p, cx, cy }) => {
+    const free = (side, y) => !placed.some((q) => Math.abs(q.y - y) < 17 && (side > 0 ? q.x2 > cx && q.x1 < cx + 100 : q.x2 > cx - 100 && q.x1 < cx));
+    const tries = [[1, cy + 4], [-1, cy + 4], [1, cy - 13], [-1, cy - 13], [1, cy + 21], [-1, cy + 21]];
+    const [side, ly] = tries.find(([sd, y]) => free(sd, y)) || tries[0];
+    placed.push({ x1: side > 0 ? cx : cx - 100, x2: side > 0 ? cx + 100 : cx, y: ly });
+    const lx = side > 0 ? cx + 11 : cx - 11;
+    const danger = p.ch < 0 && (p.x.noPool || p.x.cover < THIN_COVER);
+    const tip = p.x.asset.symbol + ": " + fmtPct(p.ch) + " in 24h, " + (p.x.noPool ? "no Solana pool" : fmtPer100(p.x.cover) + " in Solana pools");
+    return '<a href="/asset/' + p.x.asset.slug + '"><g class="dot' + (danger ? " danger" : "") + '"><title>' + esc(tip) + '</title><circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="7"/><text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="' + (side > 0 ? "start" : "end") + '">' + esc(p.x.asset.symbol) + "</text></g></a>";
+  }).join("");
+  const ticks = [[0.01, "US$1"], [0.1, "US$10"]].map(([v, t]) => {
+    const x = L + ((Math.log10(v) - lo) / (hi - lo)) * (W - L - R);
+    return '<text class="tick" x="' + x.toFixed(1) + '" y="' + (H - B + 20) + '" text-anchor="middle">' + t + "</text>";
+  }).join("");
+  const svg = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-labelledby="map-title map-desc"><desc id="map-desc">Each asset placed by its 24 hour price move on CoinGecko and by how much of its value sits in Solana pools.</desc>' +
+    zone(L, midY, midX - L, H - B - midY, "z-danger") + zone(L, T, midX - L, midY - T, "z-thin") + zone(midX, T, W - R - midX, midY - T, "z-ok") + zone(midX, midY, W - R - midX, H - B - midY, "z-deep") +
+    '<line class="axis" x1="' + L + '" y1="' + midY.toFixed(1) + '" x2="' + (W - R) + '" y2="' + midY.toFixed(1) + '"/><line class="axis" x1="' + midX.toFixed(1) + '" y1="' + T + '" x2="' + midX.toFixed(1) + '" y2="' + (H - B) + '"/>' +
+    label(L + 8, H - B - 10, "Falling, thin exit: the door is small", "start") + label(L + 8, T + 18, "Rising, thin exit", "start") + label(W - R - 8, T + 18, "Rising, deep exit", "end") + label(W - R - 8, H - B - 10, "Falling, deep exit", "end") +
+    ticks + '<text class="tick" x="' + (L + 12) + '" y="' + (H - B + 20) + '" text-anchor="middle">No pool</text><text class="axis-t" x="' + ((L + W - R) / 2).toFixed(1) + '" y="' + (H - 4) + '" text-anchor="middle">In Solana pools, per US$100 issued (log scale)</text>' +
+    '<text class="axis-t" transform="translate(16 ' + ((T + H - B) / 2).toFixed(1) + ') rotate(-90)" text-anchor="middle">24h price move</text>' + dots + "</svg>";
+  return '<section class="riskmap" aria-labelledby="map-title"><h2 id="map-title">Exit risk map</h2><p class="wire-lede">Where each tokenised stock and treasury stands right now: price direction from CoinGecko against how much of it sits in Solana pools. Bottom left is the crowded door: the price is falling and the pool is thin. This is a picture of the last 24 hours, not a forecast.</p><div class="map-box">' + svg + "</div></section>";
+}
+
 function wireSection(desk) {
   const brief = exitBrief(desk);
   const db = deskBrief(desk);
@@ -720,6 +757,7 @@ function deskPage(desk, source) {
     exitHero(exitBrief(desk)) +
     howToRead() +
     walletSection() +
+    riskMap(desk) +
     wireSection(desk) +
     '<p class="lede">Tokenised stocks, treasuries and dollars on Solana are sold as liquid. This desk checks how much of each one actually sits in Solana pools, so you can size the exit before the entry.</p>' +
     exitPanel(desk) +

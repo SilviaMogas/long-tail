@@ -45,9 +45,10 @@ What one read of this desk showed, on 14 December 2026 (figures move with every 
 2. Reads three cards: treasuries, tokenised equities and stablecoins, each in US$ in pools per US$100 in issue. Stablecoins are there for scale: they are what a holder usually exits into.
 3. Types a position size. Every asset shows that size as a share of its Solana pool reserve, in plain bands from "under 1%" to "larger than every Solana pool for this token". The size stays in the browser and can be shared as `?size=250000`.
 4. Checks a wallet. **Check my wallet** connects Phantom or Solflare, or takes any pasted Solana address. The desk finds the tracked assets that wallet holds, prices them with CoinGecko and gives a verdict per asset: "You can get out", "You would move the price", "No Solana exit". It is read-only: nothing is signed and no transaction is asked for.
-5. Reads the wire. The latest Trust the Signal market reporting, from the trustthesignal.media RSS feed, sits next to five live on-chain lines written from the read: thinnest exit, no Solana exit, hottest pool, biggest 24 hour move and deepest exit.
-6. Opens an asset. The page lists the Solana pools behind the figure, by DEX, with reserve, 24 hour volume and the position as a share of each pool.
-7. Shares, cites, embeds or follows. "Share on X" posts the headline figure. Every figure has a Cite button. `/embed/desk` and `/embed/asset/{slug}` are iframe cards. `/feed.xml` carries the exit test line.
+5. Reads the exit risk map. Each tokenised stock and treasury is placed by its 24 hour CoinGecko move against its US$ in Solana pools per US$100. Bottom left is the crowded door: price falling, pool thin. It shows the last 24 hours. It is not a forecast and gives no buy or sell signal.
+6. Reads the wire. The latest Trust the Signal market reporting, from the trustthesignal.media RSS feed, sits next to five live on-chain lines written from the read: thinnest exit, no Solana exit, hottest pool, biggest 24 hour move and deepest exit.
+7. Opens an asset. The page lists the Solana pools behind the figure, by DEX, with reserve, 24 hour volume and the position as a share of each pool.
+8. Shares, cites, embeds or follows. "Share on X" posts the headline figure. Every figure has a Cite button. `/embed/desk` and `/embed/asset/{slug}` are iframe cards. `/feed.xml` carries the exit test line.
 
 What it is not: a quote or a price-impact model. The price a trade gets depends on routing, and a pool's reserve counts both sides of the pair, so the check is generous, not strict. Issuer redemption, centralised exchanges and other chains are not counted, and the page says so.
 
