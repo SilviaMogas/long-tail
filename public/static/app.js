@@ -389,6 +389,17 @@ function whySection() {
     "<p>That is all this page does: <b>before you buy, it tells you whether you can sell</b>. It is read-only, nothing is signed, and none of it is investment advice.</p></section>";
 }
 
+function whoSection() {
+  const personas = [
+    ["Holders and DeFi users", "If I put US$25k in, can I get out on Solana?", "Today that means crossing GeckoTerminal, Solscan and CoinGecko by hand. Here it is one number and one input."],
+    ["DAO and company treasurers", "Which of these can we unwind on-chain, and which only through the issuer?", "Issuer pages describe redemption. Dashboards show issuance. This desk shows which tokens have an on-chain exit at all, with a citable line for the risk memo."],
+    ["Writers and analysts", "Is tokenised liquidity real, or only issuance?", "Issuance totals are everywhere. Cover — pools against issuance — is not. The desk gives a citable figure, an embeddable card, an auto-written note and a feed."],
+  ];
+  return '<section class="who" aria-labelledby="who-title"><h2 id="who-title">Who uses this desk</h2><div class="who-grid">' +
+    personas.map(([t, q, d]) => '<div class="who-card"><strong>' + t + "</strong><em>&ldquo;" + q + "&rdquo;</em><span>" + d + "</span></div>").join("") +
+    '</div><p class="who-diff"><b>What is different.</b> RWA dashboards report how much has been tokenised. DEX screeners report pools one at a time. This desk divides one by the other — per asset, ranked thinnest first — and lets the reader test their own size. As far as the author has found, no public tool shows this ratio for tokenised assets on Solana.</p></section>';
+}
+
 function howToRead() {
   const steps = [
     ["1", "Pick an asset", "Tokenised Apple, Nvidia, a treasury fund or a dollar, as issued on Solana."],
@@ -761,12 +772,14 @@ function deskPage(desk, source) {
     '<li><span>Data freshness</span><strong>' + esc(brief.when) + '</strong><span>UTC time of this read.</span>' + citeButton(citation({ figure: "Desk read at " + brief.when, sources: ["CoinGecko", "Solana mainnet", "GeckoTerminal"], when: brief.when, url: pageUrl("/") })) + "</li></ul>" +
     '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
   const main = '<main class="wrap" id="content" data-read="' + source + '"><h1>Can you get out?</h1>' +
+    '<p class="standfirst">The exit test for tokenised assets on Solana: before you buy, check whether you could sell.</p>' +
     exitHero(exitBrief(desk)) +
     whySection() +
     howToRead() +
     walletSection() +
     riskMap(desk) +
     wireSection(desk) +
+    whoSection() +
     '<p class="lede">Every figure below is live: supply from the Solana mint, price from CoinGecko, pools from GeckoTerminal. For each asset, one question: of every US$100 issued on Solana, how many dollars sit where a holder could actually sell?</p>' +
     exitPanel(desk) +
     summary +
