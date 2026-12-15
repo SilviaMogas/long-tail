@@ -5,7 +5,7 @@ import {
   ASSETS, SECTIONS, NOT_RETURNED, browserConfig, readDesk, readChart, hasFigures, hasSupply, zeroSupply,
   fmtWhen, fmtDay, fmtUsd, fmtUnits, fmtPct, fmtBp, fmtShare, fmtCount, toUnits, valueAt, gapBp, topShare, tone, programLabel,
   normalizeChartDays, deskBrief, citation, fmtCiteWhen, issuerForAsset, issuerLabel, issuerBySlug, assetsForIssuer,
-  exitRows, exitBrief, fmtPer100, fmtTimes, sizeCheck, readTokenPools, isNum, THIN_COVER, readWalletHoldings, walletExit,
+  exitRows, exitBrief, fmtPer100, fmtTimes, sizeCheck, readTokenPools, isNum, THIN_COVER, readWalletHoldings, walletExit, wallStreetRows,
 } from "./core.js";
 
 const READ_KEY = "tts-desk-read-v3";
@@ -400,6 +400,39 @@ function whoSection() {
     '</div><p class="who-diff"><b>What is different.</b> RWA dashboards report how much has been tokenised. DEX screeners report pools one at a time. This desk divides one by the other — per asset, ranked thinnest first — and lets the reader test their own size. As far as the author has found, no public tool shows this ratio for tokenised assets on Solana.</p></section>';
 }
 
+function tickerTape(desk) {
+  const rows = (desk?.assets || []).filter((r) => isNum(r.priceUsd) && isNum(r.change24h));
+  if (rows.length < 3) return "";
+  const item = (r) => {
+    const up = r.change24h >= 0;
+    const cls = up ? "up" : "down";
+    const arrow = up ? "\u25B2" : "\u25BC";
+    return '<span class="tape-item"><b>' + esc(r.symbol) + "</b> " + esc(fmtUsd(r.priceUsd)) + ' <span class="' + cls + '">' + arrow + " " + esc(fmtPct(r.change24h)) + "</span></span>";
+  };
+  const strip = rows.map(item).join('<span class="tape-sep">\u00B7</span>');
+  const when = fmtCiteWhen(desk?.fetchedAt);
+  return '<div class="tape" role="marquee" aria-label="Latest prices and 24 hour moves, read ' + esc(when) + '"><div class="tape-track">' + strip + '<span class="tape-sep">\u00B7</span>' + strip + "</div></div>";
+}
+
+function wallStreetSection(desk) {
+  const rows = wallStreetRows(desk);
+  if (rows.length < 3) return "";
+  const thinnest = rows[0];
+  const line = (x) => {
+    if (x.noPool) return '<tr><td><a href="/asset/' + x.asset.slug + '"><b>' + esc(x.asset.symbol) + "</b></a></td><td>" + esc(fmtUsd(x.value, true)) + '</td><td colspan="2" class="ws-none">No Solana pool. The exit is the issuer, at the issuer&#39;s pace.</td></tr>';
+    const c5 = x.cap5 != null ? fmtUsd(x.cap5, true) : NOT_RETURNED;
+    const c2 = x.cap2 != null ? fmtUsd(x.cap2, true) : NOT_RETURNED;
+    return '<tr><td><a href="/asset/' + x.asset.slug + '"><b>' + esc(x.asset.symbol) + "</b></a></td><td>" + esc(fmtUsd(x.value, true)) + "</td><td>" + esc(c2) + "</td><td>" + esc(c5) + "</td></tr>";
+  };
+  return '<section class="wallstreet" aria-labelledby="ws-title"><h2 id="ws-title">The two per cent read</h2>' +
+    '<p class="wire-lede">How Wall Street would put the question: not <i>what is it worth</i> but <b>what size can you trade before you move the price</b>. An equity desk calls that market depth. Here it is measured against every Solana pool the token has, using the constant-product maths the pools themselves run on.</p>' +
+    '<div class="ws-table-wrap"><table class="ws-table"><thead><tr><th>Asset</th><th>Issued on Solana</th><th>Exit inside 2% impact</th><th>Exit inside 5% impact</th></tr></thead><tbody>' +
+    rows.map(line).join("") +
+    "</tbody></table></div>" +
+    (thinnest ? '<p class="ws-note">The thinnest door on the desk: a holder of <b>' + esc(thinnest.asset.symbol) + "</b> can sell about <b>" + esc(thinnest.cap5 != null ? fmtUsd(thinnest.cap5, true) : "nothing") + '</b> before the constant-product price moves five cents in the dollar. For comparison, a mid-cap US equity typically absorbs seven figures inside that band.</p>' : "") +
+    '<p class="quiet">Method: constant-product pool maths on the aggregated Solana pool reserves from GeckoTerminal, reserves assumed split evenly, before fees and routing. Concentrated liquidity can deepen the band; thin tails can worsen it. This is the arithmetic floor of the exit, not a quote, and not investment advice.</p></section>';
+}
+
 function howToRead() {
   const steps = [
     ["1", "Pick an asset", "Tokenised Apple, Nvidia, a treasury fund or a dollar, as issued on Solana."],
@@ -771,12 +804,13 @@ function deskPage(desk, source) {
     '<li><span>Biggest 24h move</span><strong>' + esc(brief.moverText) + '</strong><span>CoinGecko. A move of ' + MOVER_PCT + '% or more is marked on the table.</span>' + citeButton(citation({ figure: "Largest 24 hour move: " + brief.moverText, sources: ["CoinGecko"], when: brief.when, url: pageUrl("/") })) + "</li>" +
     '<li><span>Data freshness</span><strong>' + esc(brief.when) + '</strong><span>UTC time of this read.</span>' + citeButton(citation({ figure: "Desk read at " + brief.when, sources: ["CoinGecko", "Solana mainnet", "GeckoTerminal"], when: brief.when, url: pageUrl("/") })) + "</li></ul>" +
     '<p class="quiet">Auto-generated from this read. Not edited, and not a recommendation.</p><p class="reading">' + esc(brief.reading) + "</p>" + embedBox("/embed/desk", "Trust the Signal Solana Tokenisation Desk") + "</section>";
-  const main = '<main class="wrap" id="content" data-read="' + source + '"><h1>Can you get out?</h1>' +
+  const main = tickerTape(desk) + '<main class="wrap" id="content" data-read="' + source + '"><h1>Can you get out?</h1>' +
     '<p class="standfirst">The exit test for tokenised assets on Solana: before you buy, check whether you could sell.</p>' +
     exitHero(exitBrief(desk)) +
     whySection() +
     howToRead() +
     walletSection() +
+    wallStreetSection(desk) +
     riskMap(desk) +
     wireSection(desk) +
     whoSection() +

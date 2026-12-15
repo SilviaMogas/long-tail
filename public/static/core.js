@@ -316,6 +316,41 @@ export function poolTurnover(volumeUsd, reserveUsd) {
   return isNum(volumeUsd) && isNum(reserveUsd) && reserveUsd > 0 ? volumeUsd / reserveUsd : null;
 }
 
+/**
+ * The Wall Street read: how much can leave before the price moves.
+ * Assumes constant-product pools with reserves split evenly between the token
+ * and the quote currency: the quote side holds half of the total pool liquidity.
+ * Selling S dollars moves the spot price by a factor of p where
+ * S = quoteSide x (1/sqrt(1-p) - 1). Real pools concentrate liquidity, route
+ * across venues and charge fees, so treat this as the constant-product floor,
+ * not a quote.
+ */
+export function exitCapacityUsd(reserveUsd, impact) {
+  if (!isNum(reserveUsd) || reserveUsd <= 0 || !isNum(impact) || impact <= 0 || impact >= 1) return null;
+  const quoteSide = reserveUsd / 2;
+  return quoteSide * (1 / Math.sqrt(1 - impact) - 1);
+}
+
+/** Largest sale that keeps the constant-product price move under five cents in the dollar, or null. */
+export function exitCapacity5(reserveUsd) {
+  return exitCapacityUsd(reserveUsd, 0.05);
+}
+
+/** Same, under two cents. Two per cent is the impact band institutional desks quote most. */
+export function exitCapacity2(reserveUsd) {
+  return exitCapacityUsd(reserveUsd, 0.02);
+}
+
+/** Per-asset Wall Street rows: capacity at 2% and 5% impact, ranked shallowest first. */
+export function wallStreetRows(desk) {
+  return exitRows(desk).map((x) => {
+    const cap2 = x.noPool ? 0 : exitCapacity2(x.reserve);
+    const cap5 = x.noPool ? 0 : exitCapacity5(x.reserve);
+    return { ...x, cap2, cap5 };
+  }).filter((x) => !x.zero && x.value != null && (x.noPool || isNum(x.reserve)))
+    .sort((a, b) => (a.cap5 ?? Infinity) - (b.cap5 ?? Infinity));
+}
+
 export function fmtTimes(a) {
   return isNum(a) ? new Intl.NumberFormat("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(a) + "×" : NOT_RETURNED;
 }
