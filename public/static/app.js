@@ -443,7 +443,10 @@ function paintWallet() {
   if (s.status === "idle") return;
   if (s.status === "reading") { out.append(el("p", "Reading " + short(s.address) + " on Solana mainnet.", "quiet")); return; }
   if (s.status === "error") { out.append(el("p", s.error, "wallet-err")); return; }
-  const head = el("p", short(s.address) + (s.rows.length ? " holds " + s.rows.length + " asset" + (s.rows.length > 1 ? "s" : "") + " tracked on this desk." : " holds none of the assets tracked on this desk."), "wallet-head");
+  const n = s.rows.length;
+  const plural = n > 1 ? "s" : "";
+  const what = n ? " holds " + n + " asset" + plural + " tracked on this desk." : " holds none of the assets tracked on this desk.";
+  const head = el("p", short(s.address) + what, "wallet-head");
   out.append(head);
   if (!s.rows.length) return;
   const list = el("ol", null, "wallet-list");
@@ -1109,8 +1112,11 @@ async function start() {
   };
 
   if (page === "desk") {
-    fetch("/api/wire").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((items) => {
-      wireItems = Array.isArray(items) ? items.filter((x) => typeof x?.title === "string" && /^https:\/\/www\.trustthesignal\.media\//.test(x?.link)) : [];
+    fetch("/api/wire").then((r) => (r.ok ? r.json() : [])).then((items) => {
+      wireItems = Array.isArray(items) ? items.filter((x) => typeof x?.title === "string" && typeof x?.link === "string" && x.link.startsWith("https://www.trustthesignal.media/")) : [];
+      paintWire();
+    }).catch(() => {
+      wireItems = [];
       paintWire();
     });
   }
@@ -1138,7 +1144,8 @@ async function start() {
     const walletBtn = e.target.closest("[data-wallet]");
     if (walletBtn) {
       const kind = walletBtn.dataset.wallet;
-      const provider = kind === "solflare" ? globalThis.solflare : globalThis.phantom?.solana || (globalThis.solana?.isPhantom ? globalThis.solana : null);
+      const injected = globalThis.solana?.isPhantom ? globalThis.solana : null;
+      const provider = kind === "solflare" ? globalThis.solflare : globalThis.phantom?.solana || injected;
       if (!provider?.connect) {
         walletState = { status: "error", address: "", rows: [], error: (kind === "solflare" ? "Solflare" : "Phantom") + " was not found in this browser. Paste the address instead." };
         paintWallet();

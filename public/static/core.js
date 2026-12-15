@@ -869,8 +869,14 @@ export function b58decode(str) {
     n = n * 58n + BigInt(i);
   }
   const out = [];
-  while (n > 0n) { out.unshift(Number(n & 255n)); n >>= 8n; }
-  for (const ch of str) { if (ch !== "1") break; out.unshift(0); }
+  while (n > 0n) {
+    out.unshift(Number(n & 255n));
+    n >>= 8n;
+  }
+  for (const ch of str) {
+    if (ch !== "1") break;
+    out.unshift(0);
+  }
   return Uint8Array.from(out);
 }
 
@@ -878,17 +884,28 @@ export function b58encode(bytes) {
   let n = 0n;
   for (const b of bytes) n = (n << 8n) + BigInt(b);
   let out = "";
-  while (n > 0n) { out = B58[Number(n % 58n)] + out; n /= 58n; }
-  for (const b of bytes) { if (b !== 0) break; out = "1" + out; }
+  while (n > 0n) {
+    out = B58[Number(n % 58n)] + out;
+    n /= 58n;
+  }
+  for (const b of bytes) {
+    if (b !== 0) break;
+    out = "1" + out;
+  }
   return out;
 }
 
 const P = 2n ** 255n - 19n;
 const modp = (x) => ((x % P) + P) % P;
-function powmod(b, e) {
+function powmod(base, exp) {
   let r = 1n;
-  b = modp(b);
-  while (e > 0n) { if (e & 1n) r = (r * b) % P; b = (b * b) % P; e >>= 1n; }
+  let b = modp(base);
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) r = (r * b) % P;
+    b = (b * b) % P;
+    e >>= 1n;
+  }
   return r;
 }
 const D = modp(-121665n * powmod(121666n, P - 2n));
@@ -965,7 +982,7 @@ export function walletExit(holdings, desk) {
 export const WIRE_FEED_URL = "https://www.trustthesignal.media/feed.xml";
 
 function decodeXml(text) {
-  return text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&").trim();
+  return text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&apos;", "'").replaceAll("&amp;", "&").trim();
 }
 
 /** Headlines from the Trust the Signal RSS feed. Only links on trustthesignal.media are kept. */
@@ -973,12 +990,12 @@ export function parseWire(xml, limit = 6) {
   const items = [];
   for (const m of String(xml || "").matchAll(/<item>([\s\S]*?)<\/item>/g)) {
     const pick = (tag) => {
-      const x = new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">").exec(m[1]);
+      const x = new RegExp("<" + tag + String.raw`[^>]*>([\s\S]*?)</` + tag + ">").exec(m[1]);
       return x ? decodeXml(x[1]) : "";
     };
     const title = pick("title");
     const link = pick("link");
-    if (!title || !/^https:\/\/www\.trustthesignal\.media\//.test(link)) continue;
+    if (!title || !link.startsWith("https://www.trustthesignal.media/")) continue;
     const t = Date.parse(pick("pubDate"));
     items.push({ title, link, date: Number.isFinite(t) ? new Date(t).toISOString() : null });
     if (items.length >= limit) break;
