@@ -18,6 +18,8 @@ A big market cap reads as "liquid". It is not the same thing. To learn whether t
 One figure per asset — US$ in Solana pools per US$100 in issue — ranked thinnest first, with:
 - a position-size test and a read-only wallet check (Phantom/Solflare or any pasted address, nothing signed) returning one of three verdicts per asset;
 - an exit risk map (24h CoinGecko move against pool cover — the crowded-door quadrant, explicitly not a forecast);
+- **the two per cent read**: the largest exit inside a 2% and a 5% price-impact band per asset, computed live with the constant-product maths the pools themselves run on — market depth, asked the way an equity desk would ask it (AAPLx: US$50m issued, roughly US$2.5k inside the 2% band on a recent read);
+- a live market tape across the masthead, in the publication's own editorial branding;
 - a wire pairing Trust the Signal editorial with five auto-written on-chain lines;
 - a cite button on every figure (source + UTC time), embeddable cards, an auto-generated weekly note and an Atom feed.
 
@@ -28,10 +30,10 @@ CoinGecko's API is the core of the product, not a decoration: price times on-cha
 Static-first client app (no framework), Cloudflare Worker / Vercel serverless fallback, zero API keys in the repo, tests included. Reads run in the visitor's browser against the public CoinGecko API, GeckoTerminal and public Solana RPCs; when a source is silent the page says "Not returned" rather than inventing a number.
 
 ## Links
-- Live: https://long-tail-dun.vercel.app (custom domain longtail.trustthesignal.media in progress)
+- Live: https://longtail.trustthesignal.media (also https://long-tail-dun.vercel.app)
 - Repo: https://github.com/SilviaMogas/long-tail
 - Demo script: docs/demo-script.md — video: [LINK WHEN RECORDED]
 - Method: /method on the live desk
 
 ## Honest limits (judges respect these)
-Not a quote or a price-impact model — a pool reserve counts both sides, so the check is generous. Issuer redemption, CEXs and other chains are out of scope, and the page says so. The "no other tool" claim is not exhaustively verified.
+The two per cent read is the constant-product floor of the exit, not a quote: real pools concentrate liquidity, route across venues and charge fees. A pool reserve counts both sides, so the raw size check is generous. Issuer redemption, CEXs and other chains are out of scope, and the page says so. The "no other tool" claim is not exhaustively verified.
