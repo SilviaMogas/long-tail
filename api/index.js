@@ -1,6 +1,6 @@
 // Vercel Function (Node.js). vercel.json rewrites every dynamic route here.
 // Static files under public/ are served by Vercel and do not reach this file.
-// COINGECKO_API_KEY and SOLANA_RPC_URL are optional, same as on the Worker.
+// COINGECKO_PRO_API_KEY, COINGECKO_API_KEY and SOLANA_RPC_URL are optional, same as on the Worker.
 import { handleRequest } from "../src/routes.js";
 
 export const config = {
@@ -30,6 +30,7 @@ function isRoutePath(path) {
 function serverEnv() {
   return {
     COINGECKO_API_KEY: process.env.COINGECKO_API_KEY,
+    COINGECKO_PRO_API_KEY: process.env.COINGECKO_PRO_API_KEY,
     SOLANA_RPC_URL: process.env.SOLANA_RPC_URL,
   };
 }

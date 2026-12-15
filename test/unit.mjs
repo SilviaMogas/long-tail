@@ -1,6 +1,6 @@
 // Offline checks of the asset list and the derived-figure maths. Run: npm test
 import assert from "node:assert/strict";
-import { ASSETS, SECTIONS, exitCapacityUsd, exitCapacity2, exitCapacity5, wallStreetRows, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays, ISSUERS, issuerBySlug, issuerLabel, citation, deskBrief, atomFeed, assetsForIssuer, poolCover, fmtPer100, poolTurnover, sizeCheck, exitRows, exitBrief, b58decode, b58encode, associatedTokenAddress, walletExit, parseWire } from "../public/static/core.js";
+import { ASSETS, SECTIONS, exitCapacityUsd, exitCapacity2, exitCapacity5, wallStreetRows, toUnits, valueAt, gapBp, topShare, hasSupply, zeroSupply, fmtBp, fmtUsd, fmtPct, tone, normalizeChartDays, ISSUERS, issuerBySlug, issuerLabel, citation, deskBrief, atomFeed, assetsForIssuer, poolCover, fmtPer100, poolTurnover, sizeCheck, exitRows, exitBrief, b58decode, b58encode, associatedTokenAddress, walletExit, parseWire, serverConfig, browserConfig, coingeckoTarget } from "../public/static/core.js";
 
 assert.equal(ASSETS.length, 13, "13 assets on the desk");
 assert.equal(new Set(ASSETS.map((a) => a.mint)).size, 13, "mints are unique");
@@ -109,7 +109,6 @@ const wire = parseWire('<rss><channel><item><title>A &amp; B</title><link>https:
 assert.equal(wire.length, 1);
 assert.equal(wire[0].title, "A & B");
 assert.equal(wire[0].date, "2026-12-14T10:00:00.000Z");
-console.log("unit: all checks passed");
 
 // The two per cent read: constant-product capacity maths
 assert.equal(exitCapacityUsd(null, 0.02), null);
@@ -132,3 +131,21 @@ assert.equal(wsRows[0].asset.slug, "buidl", "no-pool asset ranks shallowest");
 assert.equal(wsRows[0].cap5, 0, "no-pool capacity is zero, not null");
 assert.ok(wsRows[1].cap2 > 4000 && wsRows[1].cap2 < 6000, "pooled asset keeps its constant-product capacity");
 
+
+// CoinGecko key selection: a Pro (Analyst) key wins and goes to pro-api; a Demo key stays on the public host.
+{
+  const none = serverConfig({});
+  assert.equal(none.coinGeckoPlan, null);
+  assert.deepEqual([coingeckoTarget(none).origin, coingeckoTarget(none).header], ["https://api.coingecko.com", null]);
+  const demo = serverConfig({ COINGECKO_API_KEY: "demo-k" });
+  assert.equal(demo.coinGeckoPlan, "demo");
+  assert.deepEqual([coingeckoTarget(demo).origin, coingeckoTarget(demo).header], ["https://api.coingecko.com", "x-cg-demo-api-key"]);
+  const pro = serverConfig({ COINGECKO_API_KEY: "demo-k", COINGECKO_PRO_API_KEY: " pro-k " });
+  assert.equal(pro.coinGeckoPlan, "pro");
+  assert.equal(pro.coinGeckoKey, "pro-k");
+  assert.deepEqual([coingeckoTarget(pro).origin, coingeckoTarget(pro).header], ["https://pro-api.coingecko.com", "x-cg-pro-api-key"]);
+  const browser = browserConfig();
+  assert.equal(coingeckoTarget(browser).header, null, "the browser never sends a key");
+}
+
+console.log("unit: all checks passed");

@@ -15,5 +15,8 @@ enabled = true
 # Optional settings (none are required; the desk runs keyless):
 #   COINGECKO_API_KEY  CoinGecko Demo key, sent only on the server fallback (/api/desk, /api/chart).
 #                      Set with:  npx wrangler secret put COINGECKO_API_KEY
+#   COINGECKO_PRO_API_KEY  CoinGecko paid key (Analyst plan). Wins over the Demo key; calls go to
+#                      pro-api.coingecko.com with x-cg-pro-api-key.
+#                      Set with:  npx wrangler secret put COINGECKO_PRO_API_KEY
 #   SOLANA_RPC_URL     https RPC for the server fallback only (default https://api.mainnet-beta.solana.com).
 #                      Set with:  npx wrangler secret put SOLANA_RPC_URL

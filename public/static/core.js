@@ -450,10 +450,13 @@ export function hasFigures(desk) {
 // ---------------------------------------------------------------- read configs
 
 export function browserConfig() {
-  return { browser: true, rpcUrl: BROWSER_RPC_URL, rpcHost: "solana-rpc.publicnode.com", coinGeckoKey: "", notice: null };
+  return { browser: true, rpcUrl: BROWSER_RPC_URL, rpcHost: "solana-rpc.publicnode.com", coinGeckoKey: "", coinGeckoPlan: null, notice: null };
 }
 
-/** Server fallback config. SOLANA_RPC_URL is honoured only when it is https. */
+/**
+ * Server fallback config. SOLANA_RPC_URL is honoured only when it is https.
+ * COINGECKO_PRO_API_KEY (a paid key, e.g. Analyst) wins over COINGECKO_API_KEY (a Demo key).
+ */
 export function serverConfig(env = {}) {
   let rpcUrl = SERVER_RPC_URL;
   let notice = null;
@@ -466,7 +469,11 @@ export function serverConfig(env = {}) {
       notice = "SOLANA_RPC_URL was not a valid URL, so the default RPC was used.";
     }
   }
-  return { browser: false, rpcUrl, rpcHost: new URL(rpcUrl).host, coinGeckoKey: env.COINGECKO_API_KEY || "", notice };
+  const proKey = (env.COINGECKO_PRO_API_KEY || "").trim();
+  const demoKey = (env.COINGECKO_API_KEY || "").trim();
+  const coinGeckoKey = proKey || demoKey;
+  const coinGeckoPlan = proKey ? "pro" : demoKey ? "demo" : null;
+  return { browser: false, rpcUrl, rpcHost: new URL(rpcUrl).host, coinGeckoKey, coinGeckoPlan, notice };
 }
 
 // ---------------------------------------------------------------- polite rate limiting
@@ -494,24 +501,39 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- CoinGecko
 
-function cgHeaders(cfg) {
+const CG_PUBLIC = "https://api.coingecko.com";
+const CG_PRO = "https://pro-api.coingecko.com";
+
+/** Paid plans (Analyst and up) use pro-api.coingecko.com and x-cg-pro-api-key; Demo keys use the public host. */
+export function coingeckoTarget(cfg) {
+  const keyed = !cfg.browser && !!cfg.coinGeckoKey;
+  const pro = keyed && cfg.coinGeckoPlan === "pro";
+  return {
+    origin: pro ? CG_PRO : CG_PUBLIC,
+    header: keyed ? (pro ? "x-cg-pro-api-key" : "x-cg-demo-api-key") : null,
+    gapMs: cfg.browser ? 1100 : pro ? 150 : keyed ? 400 : 1200,
+  };
+}
+
+function cgHeaders(cfg, withKey = true) {
   const h = new Headers({ Accept: "application/json" });
   if (!cfg.browser) h.set("User-Agent", USER_AGENT);
-  if (!cfg.browser && cfg.coinGeckoKey) h.set("x-cg-demo-api-key", cfg.coinGeckoKey);
+  const { header } = coingeckoTarget(cfg);
+  if (withKey && header) h.set(header, cfg.coinGeckoKey);
   return h;
 }
 
 async function coingecko(path, cfg) {
-  const url = "https://api.coingecko.com/api/v3" + path;
-  if (new URL(url).origin !== "https://api.coingecko.com") throw new Error("Refused a non-CoinGecko URL.");
-  return coingeckoQueue(cfg.browser ? 1100 : cfg.coinGeckoKey ? 400 : 1200, async () => {
+  const target = coingeckoTarget(cfg);
+  const url = target.origin + "/api/v3" + path;
+  if (new URL(url).origin !== target.origin) throw new Error("Refused a non-CoinGecko URL.");
+  return coingeckoQueue(target.gapMs, async () => {
     const go = () => fetch(url, { headers: cgHeaders(cfg), cache: "no-store", signal: AbortSignal.timeout(20000) });
     const res = await go();
-    if ((res.status === 401 || res.status === 403) && cfg.coinGeckoKey && !cfg.browser) {
-      // A rejected Demo key should not blank the desk: retry keyless.
-      const h = cgHeaders(cfg);
-      h.delete("x-cg-demo-api-key");
-      const again = await fetch(url, { headers: h, cache: "no-store", signal: AbortSignal.timeout(20000) });
+    if ((res.status === 401 || res.status === 403) && target.header) {
+      // A rejected key should not blank the desk: retry keyless on the public host.
+      const publicUrl = CG_PUBLIC + "/api/v3" + path;
+      const again = await fetch(publicUrl, { headers: cgHeaders(cfg, false), cache: "no-store", signal: AbortSignal.timeout(20000) });
       if (!again.ok) throw new Error("CoinGecko returned " + again.status + " after the key was rejected.");
       return again.json();
     }
@@ -855,6 +877,7 @@ export async function readDesk(cfg, onFirstPass) {
     slot: mints.slot,
     rpcHost: cfg.rpcHost,
     usedCoinGeckoKey: !!cfg.coinGeckoKey && !cfg.browser,
+    coinGeckoPlan: cfg.browser ? null : cfg.coinGeckoPlan || null,
     categories,
     assets,
     failures: [...new Set(failures)],
