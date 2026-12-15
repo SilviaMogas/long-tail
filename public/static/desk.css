@@ -107,8 +107,10 @@ button:hover {
   align-items:center;
   gap:.55rem;
 }
-.brand-red {
-  color:var(--red);
+.brand-mark {
+  height:2.1rem;
+  width:auto;
+  display:block;
 }
 .brand-sub {
   font-family:var(--meta);
