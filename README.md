@@ -44,8 +44,11 @@ What one read of this desk showed, on 14 December 2026 (figures move with every 
 1. Opens the desk. The headline is the question: **Can you get out?** One auto-written sentence gives the equity-wide cover, the thinnest asset and any asset with no pool.
 2. Reads three cards: treasuries, tokenised equities and stablecoins, each in US$ in pools per US$100 in issue. Stablecoins are there for scale: they are what a holder usually exits into.
 3. Types a position size. Every asset shows that size as a share of its Solana pool reserve, in plain bands from "under 1%" to "larger than every Solana pool for this token". The size stays in the browser and can be shared as `?size=250000`.
-4. Opens an asset. The page lists the Solana pools behind the figure, by DEX, with reserve, 24 hour volume and the position as a share of each pool.
-5. Cites, embeds or follows. Every figure has a Cite button. `/embed/desk` and `/embed/asset/{slug}` are iframe cards. `/feed.xml` carries the exit test line.
+4. Checks a wallet. **Check my wallet** connects Phantom or Solflare, or takes any pasted Solana address. The desk finds the tracked assets that wallet holds, prices them with CoinGecko and gives a verdict per asset: "You can get out", "You would move the price", "No Solana exit". It is read-only: nothing is signed and no transaction is asked for.
+5. Reads the exit risk map. Each tokenised stock and treasury is placed by its 24 hour CoinGecko move against its US$ in Solana pools per US$100. Bottom left is the crowded door: price falling, pool thin. It shows the last 24 hours. It is not a forecast and gives no buy or sell signal.
+6. Reads the wire. The latest Trust the Signal market reporting, from the trustthesignal.media RSS feed, sits next to five live on-chain lines written from the read: thinnest exit, no Solana exit, hottest pool, biggest 24 hour move and deepest exit.
+7. Opens an asset. The page lists the Solana pools behind the figure, by DEX, with reserve, 24 hour volume and the position as a share of each pool.
+8. Shares, cites, embeds or follows. "Share on X" posts the headline figure. Every figure has a Cite button. `/embed/desk` and `/embed/asset/{slug}` are iframe cards. `/feed.xml` carries the exit test line.
 
 What it is not: a quote or a price-impact model. The price a trade gets depends on routing, and a pool's reserve counts both sides of the pair, so the check is generous, not strict. Issuer redemption, centralised exchanges and other chains are not counted, and the page says so.
 
@@ -67,6 +70,8 @@ The desk calls the public CoinGecko API. No key is required.
 Supply comes from `getMultipleAccounts` with `jsonParsed` encoding, four mints per call. That returns the raw supply, the decimals and the owning token program: SPL Token or Token-2022. The page names which one came back.
 
 Where the RPC allows it, the server read also asks for `getTokenLargestAccounts`. For the three treasury mints it can run a `getProgramAccounts` census. xStocks and stablecoins are not scanned that way: the account set is too large for a page read. The public RPC a browser can call often refuses those scans, so the largest-account column is left off rather than filled with gaps.
+
+**Wallet check.** The public RPC a browser can call refuses `getTokenAccountsByOwner`, so the page derives each wallet's associated token account itself, for every desk mint under both SPL Token and Token-2022. It uses SHA-256 and an ed25519 curve check, the same rule as `findProgramAddress`. It then reads those accounts with `getMultipleAccounts`, ten per call, which is the public RPC's limit. A balance held in a token account that is not the associated one is not found, and the page does not claim otherwise.
 
 Two gaps are real and are shown as such. **OUSG has zero supply** on the Solana mint Ondo and CoinGecko publish, so it is left out of the derived total. **BUIDL has no Solana pool** on GeckoTerminal. The cell says "No Solana pool", which is not a price of zero.
 
@@ -98,7 +103,7 @@ Two gaps are real and are shown as such. **OUSG has zero supply** on the Solana 
 
 | Route | What it returns |
 | --- | --- |
-| `/` | The desk: summary, category bars, signals, and the 13-asset table. |
+| `/` | The desk: the exit figure and pool tank, Check my wallet, the wire, the exit ranking with a position size, the summary, signals and the 13-asset table. |
 | `/asset/{slug}` | One asset: mint, token program, figures, 7/30/90-day chart, pool spread, cite, watch, copy link, embed. Unknown slugs are a 404. |
 | `/issuer/{slug}` | One issuer's mints and derived Solana value. Slugs: `blackrock`, `ondo`, `backed`, `circle`, `tether`, `paypal`. |
 | `/note` | The weekly note, written from the current read. Every sentence uses a figure that came back. |
@@ -108,6 +113,7 @@ Two gaps are real and are shown as such. **OUSG has zero supply** on the Solana 
 | `/feed.xml` | Atom feed. Author: Trust the Signal. |
 | `GET /api/desk` | The server read as JSON: `fetchedAt`, `slot`, `rpcHost`, `usedCoinGeckoKey`, `categories`, `assets`, `failures`. A missing figure is `null`. |
 | `GET /api/pools/{slug}` | The Solana pools GeckoTerminal lists for one desk asset, largest reserve first. Server fallback for the asset page. An unknown slug is `404`. |
+| `GET /api/wire` | Up to six headlines from the Trust the Signal RSS feed: `[{title, link, date}]`. Only links on trustthesignal.media are kept. Cached ten minutes; `[]` if the feed does not answer. |
 | `GET /api/chart/{coinId}?days=7` | `[{t, price}]` for a coin on this desk. `days` may be 7, 30 or 90. Anything else is read as 7. An unknown coin is `404`. |
 
 ## Data and method

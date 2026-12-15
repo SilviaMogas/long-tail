@@ -20,6 +20,7 @@
     { "source": "/api/desk", "destination": "/api?path=/api/desk" },
     { "source": "/api/chart/:coinId", "destination": "/api?path=/api/chart/:coinId" },
     { "source": "/api/pools/:slug", "destination": "/api?path=/api/pools/:slug" },
+    { "source": "/api/wire", "destination": "/api?path=/api/wire" },
     { "source": "/:path*", "destination": "/api?path=/:path*" }
   ]
 }

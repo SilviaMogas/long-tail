@@ -150,9 +150,9 @@ assert.equal(new URL(rejected.url).pathname, "/api");
 for (const file of ["public/icon.svg", "public/og.svg", "public/static/app.js", "public/static/core.js", "public/static/desk.css"]) {
   assert.ok(readFileSync(file, "utf8").length > 0, file + " is a static file");
 }
-assert.ok(readFileSync("public/og.svg", "utf8").includes("#f4f1ea"));
+assert.ok(readFileSync("public/og.svg", "utf8").includes("#eef2f5"));
 assert.ok(readFileSync("public/static/core.js", "utf8").includes("GyWgeqpy5GueU2YbkE8xqUeVEokCMMCEeUrfbtMw6phr"));
-assert.ok(readFileSync("public/static/desk.css", "utf8").includes("--bg:#f4f1ea"));
-assert.ok(readFileSync("public/static/desk.css", "utf8").includes("--red:#d62828"));
+assert.ok(readFileSync("public/static/desk.css", "utf8").includes("--bg:#eef2f5"));
+assert.ok(readFileSync("public/static/desk.css", "utf8").includes("--water:#1e6fd9"));
 
 console.log("routes: all checks passed");
