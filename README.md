@@ -1,24 +1,63 @@
-# Solana Tokenisation Desk
+# Can you get out? The exit test for tokenised assets on Solana
 
-A research desk for a reader who needs a citable number on tokenised treasuries, tokenised equities or stablecoins on Solana, and needs it quickly, including on a phone. CoinGecko supplies the price. Solana mainnet supplies the supply. Where a pool exists, GeckoTerminal supplies the pool price. The desk multiplies supply by the CoinGecko price and labels that product as derived. When a source is silent, the page says **Not returned**. It does not fill the gap.
+**Tokenised is not the same as tradeable.** Tokenised treasuries, stocks and dollars are sold on Solana as on-chain and liquid. The token is on-chain. The market often is not. This desk answers one question per asset, before anyone buys: **for every US$100 in issue on Solana, how many dollars sit in Solana pools that a holder could sell into?** Then it checks the reader's own position size against those pools.
+
+- Supply comes from the Solana mint (mainnet RPC). Price comes from CoinGecko. Pool reserve and 24 hour volume come from GeckoTerminal, CoinGecko's on-chain API.
+- When a source is silent, the page says **Not returned**. A token with no Solana pool is shown as **No Solana pool**, which is a real answer, not a gap.
 
 This is a research view from [Trust the Signal](https://www.trustthesignal.media/). It is not investment advice, an offer, or a solicitation.
 
 - **Live:** https://long-tail-dun.vercel.app
-- **Coming soon:** `longtail.trustthesignal.media` (DNS pending)
 - **Repo:** https://github.com/SilviaMogas/long-tail
-- **Hackathon:** Solana x CoinGecko Long Tail, track Analytics, Data & Media. Deadline Wednesday 16 December 2026, 03:59 Dubai.
+- **Hackathon:** Solana x CoinGecko Long Tail, track Analytics, Data & Media.
+- **Customer journey:** [docs/customer-journey.md](docs/customer-journey.md)
 - **Author:** Silvia Mogas / Trust the Signal
 - **License:** MIT
+
+## The problem
+
+A reader who wants to buy an xStock, a yield token or a tokenised fund on Solana sees a price and a market cap. A big market cap reads as "liquid". It is not the same thing. To find out whether there is anything to sell into on Solana, they have to open GeckoTerminal pool by pool, read the supply on Solscan, and divide by hand. Most people skip that step. They find out when they try to sell.
+
+What one read of this desk showed, on 14 December 2026 (figures move with every read; check the live page):
+
+- Tokenised equities on Solana: about **US$2.79 in pools for every US$100 in issue**.
+- The thinnest pooled xStock was AAPLx at about **US$0.95 per US$100**.
+- **BUIDL**, about US$366m on Solana by this desk's reading, **has no Solana pool at all**. Its exit is redemption with the issuer, not a DEX.
+
+## Value proposition
+
+**Size the exit before the entry.** One figure per asset (US$ in Solana pools per US$100 in issue), one box for your position size, the individual pools behind it, and a Cite button on every number, with the source and the UTC time of the read.
+
+## Who it is for, and why they would use it
+
+| Target user | Their question | Why this desk and not what they use today |
+| --- | --- | --- |
+| **Solana holders buying tokenised stocks and yield tokens** (retail and DeFi users of xStocks, USDY and similar) | "If I put US$25k in, can I get out on Solana?" | GeckoTerminal shows pools, Solscan shows supply, CoinGecko shows price. None of them puts the three together or checks a position size. Here it is one number and one input. |
+| **DAO and company treasurers** holding tokenised T-bills | "Which of these can we unwind on-chain, and which only through the issuer?" | Issuer pages describe redemption. Dashboards show issuance. This desk shows which tokens have an on-chain exit at all, with a citable line for the risk memo. |
+| **Writers and analysts** covering tokenisation | "Is RWA on Solana real liquidity, or only issuance?" | Issuance totals are everywhere. Cover (pools against issuance) is not. The desk gives a citable figure, an embeddable card, an auto-written note and an Atom feed. |
+
+**What is different.** RWA dashboards report how much has been tokenised. DEX screeners report pools one at a time. This desk divides one by the other, per asset and per category, ranks the thinnest first, and lets the reader test their own size. As far as the author has found, no public tool shows this ratio for tokenised assets on Solana. That has not been exhaustively verified.
+
+## What a reader does
+
+1. Opens the desk. The headline is the question: **Can you get out?** One auto-written sentence gives the equity-wide cover, the thinnest asset and any asset with no pool.
+2. Reads three cards: treasuries, tokenised equities and stablecoins, each in US$ in pools per US$100 in issue. Stablecoins are there for scale: they are what a holder usually exits into.
+3. Types a position size. Every asset shows that size as a share of its Solana pool reserve, in plain bands from "under 1%" to "larger than every Solana pool for this token". The size stays in the browser and can be shared as `?size=250000`.
+4. Opens an asset. The page lists the Solana pools behind the figure, by DEX, with reserve, 24 hour volume and the position as a share of each pool.
+5. Cites, embeds or follows. Every figure has a Cite button. `/embed/desk` and `/embed/asset/{slug}` are iframe cards. `/feed.xml` carries the exit test line.
+
+What it is not: a quote or a price-impact model. The price a trade gets depends on routing, and a pool's reserve counts both sides of the pair, so the check is generous, not strict. Issuer redemption, centralised exchanges and other chains are not counted, and the page says so.
 
 ## How Coingecko API is used
 
 The desk calls the public CoinGecko API. No key is required.
 
+- The exit test multiplies the CoinGecko price by the Solana supply to get the value in issue, and divides the GeckoTerminal pool reserve by it.
 - `GET /coins/markets` for the 13 coin ids, with 24 hour and 7 day change: the USD price, the changes, and the global market cap.
 - `GET /coins/categories`: context for CoinGecko's tokenized-treasuries, tokenized-stock, xstocks-ecosystem and stablecoins categories.
 - `GET /coins/{id}/market_chart?vs_currency=usd&days=7`, `30` or `90`: the chart on an asset page.
-- GeckoTerminal `GET /api/v2/networks/solana/tokens/multi/{mints}`: the Solana pool price and reserve. CoinGecko documents GeckoTerminal as its public on-chain API.
+- GeckoTerminal `GET /api/v2/networks/solana/tokens/multi/{mints}`: the Solana pool price, `total_reserve_in_usd` and `volume_usd.h24` for all 13 mints in one call. CoinGecko documents GeckoTerminal as its public on-chain API.
+- GeckoTerminal `GET /api/v2/networks/solana/tokens/{mint}/pools`: the individual Solana pools on an asset page, with DEX, reserve and 24 hour volume.
 
 **Derived Solana value** is mint supply times the CoinGecko price. It is labelled as derived. It is kept apart from CoinGecko's global market cap, which can cover more than one chain. The **pool gap** is the GeckoTerminal price minus the CoinGecko price, divided by the CoinGecko price, in basis points. A spread of 25 basis points or more is badged Premium or Discount. The footer attributes the figures to the CoinGecko API, GeckoTerminal and Solana mainnet.
 
@@ -30,7 +69,7 @@ Where the RPC allows it, the server read also asks for `getTokenLargestAccounts`
 
 Two gaps are real and are shown as such. **OUSG has zero supply** on the Solana mint Ondo and CoinGecko publish, so it is left out of the derived total. **BUIDL has no Solana pool** on GeckoTerminal. The cell says "No Solana pool", which is not a price of zero.
 
-## What a reader can do
+## Other desk features
 
 - **30-second summary.** Four figures at the top: derived Solana value on this desk, the largest category share, the biggest 24 hour move, and the UTC time of the read, plus one auto-generated sentence. The sentence is labelled auto-generated and is not a recommendation.
 - **Cite this.** Copies a line with the figure, the source names, a UTC timestamp and a permalink. If the clipboard is refused, the line is shown on the page.
@@ -44,9 +83,11 @@ Two gaps are real and are shown as such. **OUSG has zero supply** on the Solana 
 - **Weekly signal.** The desk does not send email. It links to [The Signal Dispatch](https://www.trustthesignal.media/newsletter). `/feed.xml` is an Atom feed of the auto-generated note and the notable lines. **Watch**, stored in this browser, marks a later change in price or supply.
 - **Embeds.** `/embed/desk` and `/embed/asset/{slug}` are small pages for an iframe (`frame-ancestors *`). Embed copies the iframe markup. Both link back to the desk.
 
-![The desk, with the 30-second summary](docs/screenshots/desk-desktop.png)
+![The exit test on the desk: cover per category, ranked thinnest first](docs/screenshots/desk-desktop.png)
 
-![The summary on a phone](docs/screenshots/summary-mobile.png)
+![An asset page: a US$250k position against NVDAx's Solana pools](docs/screenshots/asset-exit.png)
+
+![The exit test on a phone](docs/screenshots/summary-mobile.png)
 
 ![Ondo: USDY priced, OUSG with no Solana supply](docs/screenshots/issuer-ondo.png)
 
@@ -65,6 +106,7 @@ Two gaps are real and are shown as such. **OUSG has zero supply** on the Solana 
 | `/embed/asset/{slug}` | One asset, for an iframe. Unknown slugs are a 404. |
 | `/feed.xml` | Atom feed. Author: Trust the Signal. |
 | `GET /api/desk` | The server read as JSON: `fetchedAt`, `slot`, `rpcHost`, `usedCoinGeckoKey`, `categories`, `assets`, `failures`. A missing figure is `null`. |
+| `GET /api/pools/{slug}` | The Solana pools GeckoTerminal lists for one desk asset, largest reserve first. Server fallback for the asset page. An unknown slug is `404`. |
 | `GET /api/chart/{coinId}?days=7` | `[{t, price}]` for a coin on this desk. `days` may be 7, 30 or 90. Anything else is read as 7. An unknown coin is `404`. |
 
 ## Data and method
@@ -84,6 +126,9 @@ The browser does the primary read. Public CoinGecko, GeckoTerminal and `solana-r
 If the browser read returns no prices and no supplies, the page calls `/api/desk`. The server keeps a successful desk read for about 90 seconds and a non-empty chart for about five minutes. A different RPC or CoinGecko key does not reuse the wrong entry.
 
 **Derived figures**
+
+- **Pool cover** = GeckoTerminal total reserve for the token on Solana / (Solana supply × CoinGecko price), written as US$ per US$100. Under US$1 per US$100 is marked Thin (this desk's threshold). A listed token with no pool has a cover of zero.
+- **Size check** = the reader's position / pool reserve. A comparison of sizes, not a quote.
 
 - **Solana value** = on-chain supply × CoinGecko price. It is not CoinGecko's market cap, which is global and can cover several chains.
 - **Pool gap** = (GeckoTerminal price − CoinGecko price) / CoinGecko price, in basis points.

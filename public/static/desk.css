@@ -573,3 +573,80 @@ body.embed h1 {
     width:100%;
   }
 }
+
+.exit {
+  border-top:3px solid var(--ink);
+  margin:0 0 2.4rem;
+  padding-top:1rem;
+}
+.exit h2 {
+  margin:.2rem 0 .4rem;
+}
+.exit .reading {
+  margin:0 0 1.2rem;
+}
+.exit-rank {
+  grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));
+  counter-reset:exit;
+  margin-bottom:.8rem;
+}
+.exit-rank li {
+  counter-increment:exit;
+}
+.exit-rank li > span:first-child::before {
+  content:counter(exit) ". ";
+  color:var(--faint);
+  font-family:var(--mono);
+  font-size:.78rem;
+}
+.exit-rank .sub {
+  margin-top:.5rem;
+}
+.size-out {
+  border-top:1px solid var(--line);
+  font-family:var(--serif);
+  margin-top:.6rem;
+  padding-top:.5rem;
+  font-size:.92rem;
+  display:block;
+}
+.size-out[data-band="larger"],.size-out[data-band="heavy"],.size-out[data-band="no-pool"] {
+  color:var(--oxblood);
+  font-weight:600;
+}
+.sizebox {
+  background:var(--bg-raised);
+  border:1px solid var(--line);
+  margin:0 0 1rem;
+  padding:.9rem 1rem;
+}
+.sizebox label {
+  font-family:var(--meta);
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:.6rem;
+  font-size:.86rem;
+  display:flex;
+}
+.sizebox .money {
+  font-family:var(--mono);
+  text-transform:none;
+  letter-spacing:0;
+}
+.sizebox input {
+  font:inherit;
+  border:1px solid var(--ink);
+  background:var(--bg);
+  color:var(--ink);
+  width:10rem;
+  max-width:100%;
+  padding:.35rem .5rem;
+}
+.sizebox .quiet {
+  margin:.5rem 0 0;
+}
+.exit h3 {
+  margin:1.4rem 0 .5rem;
+}
