@@ -10,7 +10,7 @@ import { ClusterProvider, useAppCluster } from '@/features/cluster/data-access/c
 import { createClusterProps } from '@/features/cluster/data-access/create-cluster-props'
 import { ShellUiThemeStatusBar } from '@/features/shell/ui/shell-ui-theme-status-bar'
 
-const identity: AppIdentity = { name: 'Seeker Scaffold', uri: 'seeker-scaffold://seeker-scaffold' }
+const identity: AppIdentity = { name: 'Trust the Signal Desk', uri: 'https://longtail.trustthesignal.media' }
 const queryClient = new QueryClient()
 const clusterConfig = createClusterProps()
 
