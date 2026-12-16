@@ -680,6 +680,29 @@ export async function readTokenPools(mint, cfg) {
   return out.sort((a, b) => (b.reserveUsd ?? -1) - (a.reserveUsd ?? -1));
 }
 
+/** Which desk mints a wallet holds: owner-scoped token-account scan on both
+ * token programs. Server-side only: api.mainnet-beta.solana.com allows this
+ * read where publicnode blocks it. Returns { mint: uiAmount } for non-zero rows. */
+export async function readWalletDeskHoldings(owner, cfg) {
+  if (typeof owner !== "string" || owner.length < 32 || owner.length > 44) {
+    throw new Error("Not a Solana address.");
+  }
+  const out = {};
+  for (const programId of [SPL_TOKEN, TOKEN_2022]) {
+    const rows = await rpc([{ method: "getTokenAccountsByOwner", params: [owner, { programId }, { encoding: "jsonParsed" }] }], cfg);
+    const value = rows?.[0]?.result?.value;
+    if (!Array.isArray(value)) continue;
+    const mints = new Set(ASSETS.map((a) => a.mint));
+    for (const entry of value) {
+      const info = entry?.account?.data?.parsed?.info;
+      if (!info || !mints.has(info.mint)) continue;
+      const amount = info.tokenAmount?.uiAmount ?? 0;
+      if (amount > 0) out[info.mint] = (out[info.mint] ?? 0) + amount;
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- Solana JSON-RPC
 
 async function rpc(calls, cfg, opts = {}) {
