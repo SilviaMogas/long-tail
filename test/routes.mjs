@@ -23,6 +23,7 @@ const pages = [
   ["/note", 200, "What the desk can say", "text/html"],
   ["/note/", 200, "What the desk can say", "text/html"],
   ["/method", 200, "How a figure gets onto the page", "text/html"],
+    ["/privacy", 200, "Privacy policy", "text/html"],
   ["/asset/buidl", 200, "BUIDL", "text/html"],
   ["/asset/buidl/", 200, "BUIDL", "text/html"],
   ["/asset/nope", 404, "could not be found", "text/html"],
