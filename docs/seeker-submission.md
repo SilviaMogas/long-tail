@@ -1,5 +1,11 @@
 # Long Tail × CoinGecko — Seeker Mobile Apps track, submission draft
 
+## Architecture notes for the review
+
+- **Reads run through the desk's own backend.** The app calls `GET /api/desk` and `GET /api/pools/{slug}` on `longtail.trustthesignal.media` — a small proxy the project controls. No API key ships in the APK; nothing secret exists client-side to extract.
+- **The wallet scan is server-side too.** `GET /api/wallet/{address}` answers which desk mints a connected wallet holds. The public browser RPC blocks owner token-account scans; the server read on `api.mainnet-beta.solana.com` does not. Holdings are the same public information a block explorer shows — the scan is read-only and nothing is ever signed for it.
+- **The one signature** is the off-chain proof of ownership through Mobile Wallet Adapter (sign-in style message, costs nothing, never hits the chain) — the same flow a trading desk uses for proof of funds.
+
 ## Project name
 
 **Trust the Signal Desk — the exit test in your pocket**
