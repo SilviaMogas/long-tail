@@ -6,7 +6,7 @@
 //   GET /api/pools/{slug}  the Solana pools GeckoTerminal lists for one desk asset
 // Static files in ./public (CSS, browser JS, icon) are served beside this handler:
 // Workers Static Assets on Cloudflare, and the Vercel output directory on Vercel.
-import { ASSETS, readDesk, readChart, readTokenPools, readWire, serverConfig, normalizeChartDays, issuerBySlug, issuerLabel, atomFeed } from "../public/static/core.js";
+import { ASSETS, readDesk, readChart, readTokenPools, readWire, readWalletDeskHoldings, serverConfig, normalizeChartDays, issuerBySlug, issuerLabel, atomFeed } from "../public/static/core.js";
 
 const SITE = "Solana Tokenisation Desk";
 const DESCRIPTION = "Tokenised is not the same as tradeable. The exit test: how much of each tokenised treasury, equity and stablecoin in issue on Solana sits in Solana pools, from CoinGecko data and Solana on-chain supply.";
@@ -161,6 +161,18 @@ export async function handleRequest(request, env) {
       const key = "desk:" + cacheKey([env?.SOLANA_RPC_URL || "", cfg.coinGeckoPlan || "", cfg.coinGeckoKey || ""]);
       const desk = await cached(key, 90000, () => readDesk(cfg));
       return json(desk);
+    }
+    const walletMatch = /^\/api\/wallet\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
+    if (walletMatch) {
+      // Owner-scoped read for the Seeker app: which desk mints the wallet holds.
+      // Server-side because the public browser RPC blocks token-account scans.
+      try {
+        const cfg = serverConfig(env);
+        const holdings = await cached("wallet:" + walletMatch[1], 60000, () => readWalletDeskHoldings(walletMatch[1], cfg));
+        return json({ owner: walletMatch[1], holdings });
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : "The wallet read failed." }, 502);
+      }
     }
     if (path === "/api/wire") {
       try {
